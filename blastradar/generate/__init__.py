@@ -1,0 +1,1 @@
+"""BlastRadar generate package."""

@@ -1,0 +1,1 @@
+"""BlastRadar criticality package."""

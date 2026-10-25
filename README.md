@@ -1,0 +1,387 @@
+# BlastRadar
+
+Attack-path-aware alert prioritisation for SOC triage. Re-ranks a SIEM alert queue
+by each alerted entity's proximity to critical assets through the identity and
+privilege graph, fused with detector severity and threat-intel confidence, with a
+plain-language explanation attached to every ranking.
+
+**Status: Tracks 1, 2 and 3 implemented and evaluated. Three separate conclusions in
+this project were overturned by fixing a measurement rather than by changing the
+method; the history is documented rather than tidied away. Working prototype, not
+production software.** See Limitations.
+
+---
+
+## The problem
+
+Two alerts land at 2am, both severity "High". One is suspicious PowerShell on an
+intern's laptop. The other is the same technique on a service account two hops from
+the customer records database. A stock SIEM queue scores them identically, because
+severity is computed per-alert, blind to where the alert sits in the organisation's
+privilege topology.
+
+BlastRadar reorders that queue by blast radius.
+
+---
+
+## Headline finding, after replication and audit
+
+The dispersion mechanism is the load-bearing result, and it is the third version
+of this claim. The first two were wrong.
+
+| version | claim | how it died |
+|---|---|---|
+| v1 | dropping crown-jewel labels improves ranking | two stacked experimental confounds (`diagnose_degradation.py`) |
+| v2 | ranking quality falls monotonically with jewel reachability, r = −0.952 | replication showed both extremes rank badly, so it cannot be monotonic |
+| v3 | **ranking quality is driven by DISPERSION of blast scores, r = +0.996** | survives so far |
+
+### The mechanism
+
+> **Ranking quality tracks the coefficient of variation of blast scores across the
+> candidate set, at Pearson r = +0.996.** Reachability correlates at −0.943 and was
+> only ever a proxy for it.
+
+One cause explains both failure modes. At high reachability every principal is close
+to a jewel, so blast scores are uniformly high. At near-zero reachability nobody can
+reach one, so they are uniformly zero. Either way the term has no variance across
+candidates, separates nothing, and consumes weight that severity and threat intel
+could have used.
+
+**The sign-flip test.** The inverted-U makes a risky prediction: a topology on the
+left limb (jewels barely reachable) should get *better* as reachability rises, giving
+a positive local correlation, while one on the right limb should get worse. Measured
+across archetypes: siloed at 4.1% reachability gives **+1.000**, tiered at 6.6% gives
+−0.216, sprawl at 24.7% gives −0.298. The correlation between baseline reachability
+and local sign is −0.637. Nothing in the design forces a sign flip, which is what
+makes it evidence rather than a fit. It rests on three points, which is weak.
+
+**Transferability.** The dispersion relationship replicates on every topology tested
+(r = +0.991, +0.937, +0.996), and the CV at which the term stops paying its way is
+stable across them (1.34 vs 1.53), so the gate's global thresholds are defensible
+rather than fitted to one org.
+
+The operational corollary is unchanged: an asset half the organisation can already
+reach is a governance problem, not a triage signal.
+
+---
+
+## Results
+
+`python3 run_evaluation.py`. Synthetic org: 458 nodes, 521 edges, seed 1337. Five
+scenarios, three deliberately adversarial. Two baselines: severity-only (what a stock
+SIEM does) and severity+IOC (isolating whether the graph adds anything beyond better
+threat intel).
+
+**2 wins, 3 ties, 0 losses against severity-only.** S1 moves the first true positive
+from rank 22 to rank 1. S4 shows +0.000 nDCG while halving ATTFP from 54 to 28,
+because the true positive sits outside the top 10 under both rankings, which is why
+both metrics are reported.
+
+The honest qualifications:
+
+**Severity+IOC still beats BlastRadar on mean nDCG** (0.481 vs 0.281 labelled). The
+graph is not universally additive over better threat intelligence, and reporting only
+the severity-only comparison would overstate the result.
+
+**Three of five scenarios are adversarial by construction**, so the mean is a stress
+test, not an estimate of field performance.
+
+**Weight sensitivity is mixed.** 400 weightings sampled from the simplex give mean
+Kendall tau 0.739, which reads as unstable, but top-1 agreement is 86%. Deep ordering
+is sensitive to the weights; the head of the queue is not. Since analysts work the
+head, the arbitrary constants matter less than the raw tau suggests.
+
+---
+
+## Adaptive dispersion gate
+
+Blast weight is scaled by the CV of blast scores across the batch being ranked, so an
+uninformative term attenuates toward zero and the score falls back to severity and
+threat intel. Thresholds calibrated on the sweep; the five scenarios were not used in
+calibration, so they are out of sample.
+
+**+0.019 nDCG**, concentrated in S3 where the gate was designed to help, costing
+nothing elsewhere. **It does not fix S5**: there the blast scores have high dispersion
+and are simply confidently wrong. The gate detects *uninformative* signals, not
+*misleading* ones, and nothing here addresses the latter.
+
+---
+
+## Track 2: inferring criticality
+
+Criticality inferred with no labels, on the premise that **defensive investment
+reveals value**: MFA, PIM approval and conditional access impose real friction, and
+nobody accepts friction for an asset they do not care about.
+
+End to end, inferred scores mean nDCG **0.334** against labelled at **0.281**.
+Inference beating ground truth is not inference being clever: it excludes the
+broadly-reachable source-code repository that drags the labelled set down.
+
+**Signal ablation across all four topologies** (change in recovery F1 when removed,
+negative means the signal was helping):
+
+| signal | tiered | flat | siloed | sprawl | mean |
+|---|---|---|---|---|---|
+| protection | −0.358 | +0.017 | −0.018 | −0.139 | **−0.125** |
+| exclusivity | −0.194 | +0.323 | +0.639 | +0.238 | **+0.251** |
+| terminality | +0.000 | +0.000 | −0.018 | −0.153 | −0.043 |
+| authority | +0.000 | +0.000 | +0.001 | +0.000 | **+0.000** |
+| guardedness | −0.194 | +0.000 | +0.119 | −0.051 | −0.032 |
+
+Three consequences, one comfortable and two not.
+
+**Protection is load-bearing**, which matters because it is the signal the whole
+revealed-preference argument rests on. Largest contributor on tiered, helps on three
+of four topologies. The claim survives measurement.
+
+**Authority is inert** — exactly 0.000 on three topologies, 0.001 on the fourth, while
+holding 0.20 of the weight. Set to zero.
+
+**Exclusivity actively hurts recovery** (+0.251 mean when removed). This is *not*
+acted on, deliberately: recovery F1 is not the objective, end-to-end ranking is, and a
+signal can degrade set recovery while improving the ordering that reaches an analyst.
+Rebalancing on recovery alone would optimise the wrong quantity. Flagged as the next
+experiment rather than silently tuned away.
+
+---
+
+## Track 3: privilege-creep velocity
+
+Static attack-path analysis, including every commercial implementation, asks how close
+an identity is now. It cannot ask how fast it got there. An identity holding
+domain-adjacent privilege for three years is probably a DBA; one that acquired it
+eleven days ago is a role change or an attacker.
+
+**Where velocity adds nothing.** With an alert on the escalated identity amid noise,
+static blast radius already ranks it first, so velocity contributes +0.000. Kept
+because it defines the boundary.
+
+**Where it earns its place.** Nine alerts on identities holding *identical* admin
+privilege, static blast spread exactly 0.0000. Static scores nDCG 0.500; adding
+velocity scores **1.000**.
+
+**Under bursty churn** (reorgs and project elevations, which produce the same
+signature): raw velocity 2.35x separation at rank 1.0, cohort-adjusted **10.23x** at
+rank 1.0 with zero false leads above the real event. Cohort adjustment divides by the
+number of identities that moved the same way at the same time, exploiting the one
+asymmetry available: a reorg moves a cohort, an attacker's escalation is a cohort of
+one. It is evadable and should be described as raising attack cost, not as detection.
+
+---
+
+## Design decisions, and how to defend them
+
+Every non-obvious choice is documented inline at the code that makes it. The ones that
+get probed hardest:
+
+**Weighted typed edges, not hop count.** `MEMBER_OF` and `CAN_RESET_PASSWORD` are both
+one hop and are not remotely equivalent to an attacker. Every edge carries an
+exploitation cost reflecting effort, tooling and detection risk. Without this, the
+shortest path found is frequently a path no attacker would take, which means the
+computed "blast radius" measures something other than blast radius.
+
+**PIM eligible-but-not-active roles are traversable, at a surcharge.** Treating them as
+unreachable understates blast radius, the more dangerous error. Treating them as free
+ignores that activation requires MFA and produces a loud audit event. Cost 3.0 splits
+the difference and is tunable.
+
+**Crown-jewel-relevant betweenness, not global betweenness.** Global betweenness is
+O(VE) via Brandes, infeasible above a few thousand nodes, and answers the wrong
+question: paths between two unimportant nodes are irrelevant. We count the fraction of
+principals whose cheapest path to their nearest crown jewel crosses each node, which
+falls out of the same Dijkstra pass essentially free. This is also the answer to
+"isn't this just BloodHound?" BloodHound finds paths; this ranks the nodes many paths
+must cross.
+
+**One reverse multi-source Dijkstra, not per-alert search.** Seeded at all crown jewels
+on the reversed graph, giving cost-to-nearest-jewel for every node in a single
+O(E log V) pass. Alerts resolve by dictionary lookup, so cost is independent of alert
+volume. Criticality enters as a seed cost of −ln(criticality)/decay, making the final
+score come out as exactly `criticality × exp(−decay × path_cost)`.
+
+**Exponential decay over path cost.** Attacker effort compounds multiplicatively: each
+step is another chance to fail and another chance to be detected. A linear penalty
+would imply the 8th hop costs the same as the 2nd.
+
+**Linear fusion, not a learned ranker.** Components stay independently inspectable, no
+labelled training data is required, and failures trace to a specific component. The
+cost is that the weights are a prior, which is why they are measured rather than
+argued for.
+
+**Exclusivity adjustment is linear and parameter-free.** A steeper penalty might
+recover more of the available +0.168, but the linear form has no free parameter and
+therefore cannot be accused of being fitted to this dataset.
+
+---
+
+## Running it
+
+```bash
+pip install -r requirements.txt --break-system-packages
+
+python3 run_evaluation.py           # Track 1: scenarios, baselines, sensitivity, degradation
+python3 run_track2.py               # Track 2: inferred criticality, recovery, signal ablation
+python3 run_track3.py               # Track 3: adaptive gate and privilege-creep velocity
+python3 run_robustness.py           # gate transferability + bursty churn + cohort velocity
+python3 run_replication.py          # four topologies, sign-flip test (slow, ~5 min)
+python3 run_reachability_sweep.py   # controlled sweep that found the real mechanism
+python3 diagnose_degradation.py     # how the original anomaly was diagnosed
+python3 verify_mechanism.py         # the superseded v2 hypothesis, kept for the record
+
+PYTHONPATH=. python3 tests/test_core.py   # 32 invariant and regression tests
+```
+
+`run_evaluation.py` prints a fully worked example with the arithmetic spelled out.
+**Verify one by hand with a calculator.** If you cannot reproduce a ranking manually,
+you cannot defend it, and an analyst cannot audit it.
+
+---
+
+## Layout
+
+```
+blastradar/
+  graph/edges.py          Edge taxonomy and exploitation costs
+  graph/model.py          Time-versioned snapshots, timeline, traversal primitives
+  generate/synth.py       Seeded synthetic organisation generator
+  criticality/base.py     Pluggable criticality interface
+  criticality/labeled.py  Analyst labels, and a degraded-inventory variant
+  criticality/inferred.py Track 2: structural inference, no labels required
+  criticality/adjusted.py Exclusivity adjustment (the headline fix)
+  scoring/blast.py        Blast-radius index, choke points, single-pass Dijkstra
+  scoring/fusion.py       Score fusion, explanations, and both baselines
+  alerts/schema.py        Vendor-neutral alert representation
+  eval/metrics.py         nDCG, P@k, MRR, ATTFP
+  eval/scenarios.py       Five scenarios, three adversarial
+  eval/sensitivity.py     Weight simplex sampling, Kendall tau
+  eval/mechanism.py       Topology-neutral scenarios and correlation machinery
+  generate/archetypes.py  Flat, siloed and sprawl topologies for replication
+  scoring/adaptive.py     Dispersion-gated blast weighting
+  scoring/temporal.py     Track 3: velocity and cohort-relative velocity
+  graph/reach.py          One definition of principal and reachability
+```
+
+---
+
+## What the audit found
+
+A systematic audit ran over the whole codebase after the tracks were built. It found
+defects that had already produced published numbers, which is the argument for doing
+it:
+
+**The five-trial mean that was one sample.** `evolve_org` seeded its RNG from
+`cfg.seed + days` only, so five "trials" of the uniform-churn arm were bit-identical.
+The reported 2.10x separation was a single sample with zero variance, compared against
+a bursty arm that did vary. Fixing it **reversed the conclusion**: bursty churn does
+not degrade velocity, and cohort adjustment, previously rejected, is now adopted.
+
+**Staleness discounted MFA.** The credential-staleness multiplier applied after the
+control surcharges, so a leaked credential halved the cost of defeating an MFA
+challenge or a human approval workflow. Measured 6x blast-score error on PIM-eligible
+edges. Fixing it turned S5 from a loss into a tie.
+
+**Exclusivity adjustment deleted the jewel set.** On the flat archetype every jewel
+discounted to exactly 0.0 and vanished, so the harness reported "fix NOT HELD" from a
+pipeline with no graph term at all. Now floored and renormalised, so the adjustment
+weights jewels rather than deciding membership.
+
+**Alerts on nonexistent entities scored plausibly.** An alert on `usr-9999` scored
+0.55 and was explained as "no known path to any critical asset", wording identical to
+a genuinely isolated real entity. Now surfaced via `entity_coverage()` and a `strict`
+mode.
+
+**Conditional access was never generated.** It was declared, costed at 1.5, and
+weighted in Track 2's Protection signal, while no generator ever set it. One third of
+the revealed-preference claim had no support in the data.
+
+**`_protection` was O(V·E)**, at 99.8% of Track 2's runtime and 8.2s on a 1673-node
+graph. Now O(V+E): **173x faster**.
+
+Also fixed: three incompatible definitions of "principal" feeding the same score, five
+copies of the same reachability BFS, P@k inflating on short queues, a sensitivity
+analysis that reported "MODERATELY STABLE" for an empty queue, a Dijkstra rebuilt
+inside a sort key (208x), and a field named `ndcg_at_10` that did not always hold
+nDCG@10.
+
+---
+
+## Limitations
+
+Stated plainly, because a reviewer will find them anyway and finding them first is
+worth more than hiding them.
+
+**The evaluation is synthetic.** Reproducible and free of consent and IP problems, but
+synthetic. The generator is part of the experimental apparatus, so a generator biased
+toward the hypothesis would invalidate everything downstream. Guards are documented in
+`generate/synth.py`, but no result here is validated against a real organisation.
+
+**Single organisation topology.** Every result comes from one generator configuration.
+The headline finding should be replicated on a second, structurally different org
+before it is presented as general.
+
+**Inference over-fires on ordinary data sinks.** The terminality signal cannot
+distinguish a departmental file share from a customer database, capping Track 2's
+precision at low thresholds.
+
+**Entity resolution is assumed to work.** Alerts join to graph nodes by `entity_id`.
+Real SIEM alerts identify entities by UPN, SID, hostname or IP inconsistently, and
+resolving those to one canonical node is a substantial engineering problem this
+prototype sidesteps entirely.
+
+**No live data.** No Entra ID ingestion, no Sentinel connector, no Neo4j backend. The
+graph model is shaped so those become adapter changes rather than rewrites, but they
+are not written.
+
+**Graph staleness is unmodelled.** Group membership and PIM elevations churn
+constantly. Scoring today's alert against yesterday's graph can invert a ranking, and
+nothing here quantifies that risk.
+
+**The tool is itself a high-value target.** A running BlastRadar is a precomputed
+attack map next to a live alert feed. Access control, secrets management and audit
+logging are design constraints, not later hardening, and none are implemented.
+
+**No human evaluation.** Whether re-ranking improves analyst outcomes is an empirical
+question about people, and nothing here answers it.
+
+---
+
+## Roadmap
+
+**Track 1 (done).** Static blast-radius re-ranking, evaluated against two baselines with
+adversarial scenarios and weight sensitivity analysis.
+
+**Track 2 (done).** Criticality inferred from structure and control placement rather
+than supplied. Recovery F1 0.667; end-to-end nDCG 0.493.
+
+**Track 3 (done).** Privilege-creep velocity, with a measured +0.500 nDCG gain in the
+saturated case where static proximity cannot separate, and an honest null result
+elsewhere.
+
+**Adaptive gate (done).** Dispersion-gated blast weighting, +0.026 nDCG out of sample,
+concentrated where it was designed to help.
+
+**Done since the last revision.** Gate thresholds recalibrated and shown transferable
+across three topologies. Non-degenerate replication built via graded jewel exposure.
+Velocity measured against bursty churn, and cohort-relative velocity built, tested,
+rejected, and then adopted once a seeding bug was fixed.
+
+**Next, in order of what the results demand.** Ablate exclusivity end-to-end rather
+than on recovery, since it is currently retained on an untested argument. Extend the
+sign-flip test beyond three points. Address misleading-signal cases (S5), which the
+dispersion gate by construction cannot. And measure whether re-ranking improves
+outcomes for actual analysts, which no amount of synthetic evaluation can answer.
+
+---
+
+## Prior art, honestly
+
+This is not a novel idea in the abstract. SpecterOps' BloodHound pioneered identity
+attack-path graphs, and Microsoft Security Exposure Management ships attack path
+analysis, critical asset classification and a choke-point view. XM Cyber, Cymulate,
+Tenable Identity Exposure and the broader CTEM category all do attack-path-weighted
+prioritisation commercially.
+
+The defensible positioning is not novelty of concept. It is an open, self-hostable,
+fully explainable implementation with a published adversarial evaluation, including
+the cases where the approach fails and a measured account of *when* it fails, which
+the commercial tools do not publish.
