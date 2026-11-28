@@ -1,0 +1,15 @@
+==============================================================================
+EDGE-COST SENSITIVITY (200 samples per arm; S1-S5 x 5 noise seeds each)
+==============================================================================
+
+  Arm A: every edge cost and control surcharge x U(0.5, 1.5)
+    Kendall tau vs default: mean 0.982, 5th pct 0.935
+    top-1 agreement       : 95%
+    mean nDCG             : default 0.293; perturbed 0.298 [5th 0.268, 95th 0.331]
+    VERDICT: NOT load-bearing for the head of the queue
+
+  Arm B: decay constant x U(0.5, 1.5) around 0.45
+    Kendall tau vs default: mean 0.975, 5th pct 0.903
+    top-1 agreement       : 96%
+    mean nDCG             : default 0.293; perturbed 0.302 [5th 0.277, 95th 0.348]
+    VERDICT: NOT load-bearing for the head of the queue

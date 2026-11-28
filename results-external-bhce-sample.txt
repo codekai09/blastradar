@@ -1,0 +1,80 @@
+==============================================================================
+EXTERNAL GRAPH: SharpHound collection
+==============================================================================
+files read        : 31
+domains           : PHANTOM.CORP, GHOST.CORP, WRAITH.CORP
+nodes             : computer 34, domain 3, group 285, user 100
+edges             : WRITE_DACL 1028, GENERIC_WRITE 700, ADCS_ESC1 628, (ESC1 grant checks, before dedup) 628, GENERIC_ALL 600, MEMBER_OF 558, OWNS 329, CAN_RESET_PASSWORD 229, ADD_MEMBER 94, HAS_SESSION_ON 60, ADMIN_TO 13, CAN_READ_GMSA_PASSWORD 7, (of which DCSync) 4, CAN_READ_SECRET 2, CAN_RDP 1, ALLOWED_TO_DELEGATE 1, COERCE_TO_TGT 1, ALLOWED_TO_ACT 1
+tier-zero jewels  : 19
+unresolved refs   : 2 (member 2)
+not imported      : containers objects 1121, gpos objects 32, ous objects 20, GPO links 9, aiacas objects 6, ACE GetChangesInFilteredSet 6, domain trusts 6, rootcas objects 5
+
+  BlastRadar graph: 355 nodes, 2159 edges (parallel edges collapsed to the cheapest)
+  Blast radius here is a LOWER BOUND: GPO, ADCS, delegation and trust paths
+  are not imported (see 'not imported' above).
+
+==============================================================================
+1. WHERE DOES TIER ZERO SIT?
+==============================================================================
+     60.6% of principals reach  PHANTOM.CORP
+     33.3% of principals reach  ADMINISTRATORS@GHOST.CORP
+     33.3% of principals reach  GHOST.CORP
+     33.3% of principals reach  GHOST-DC01.GHOST.CORP
+     33.3% of principals reach  DOMAIN ADMINS@GHOST.CORP
+     33.3% of principals reach  DOMAIN CONTROLLERS@GHOST.CORP
+     30.3% of principals reach  DOMAIN CONTROLLERS@PHANTOM.CORP
+     29.3% of principals reach  ADMINISTRATORS@PHANTOM.CORP
+     29.3% of principals reach  DC01.PHANTOM.CORP
+     29.3% of principals reach  DOMAIN ADMINS@PHANTOM.CORP
+
+  principals with ANY path to Tier Zero: 64 of 99 (64.6%)
+  blast-score CV 0.795   top-tie share 25.3%   nonzero 64.6%
+  Synthetic reference: the graph term earns its weight above CV ~1.4 on the
+  tiered sweep; whether that threshold transfers to real AD is untested.
+
+==============================================================================
+2. CHOKE POINTS (share of principals' cheapest Tier Zero paths crossing)
+==============================================================================
+      2.0%  DU@WRAITH.CORP
+      1.4%  EXCHANGE WINDOWS PERMISSIONS@WRAITH.CORP
+      1.1%  DC02.PHANTOM.CORP
+      0.9%  GMSA_SHS8$@PHANTOM.CORP
+      0.6%  EXCHANGE TRUSTED SUBSYSTEM@WRAITH.CORP
+      0.6%  BM@WRAITH.CORP
+      0.6%  GMSA_SHS_PWD@PHANTOM.CORP
+      0.6%  PAYMENT01.PHANTOM.CORP
+
+==============================================================================
+3. MOST EXPOSED PRINCIPALS, WITH THE PATH
+==============================================================================
+    1.000  JD@PHANTOM.CORP
+           JD@PHANTOM.CORP -> SCHEMA ADMINS@PHANTOM.CORP
+    1.000  GMSA_SHS8$@PHANTOM.CORP
+           GMSA_SHS8$@PHANTOM.CORP -> DOMAIN ADMINS@PHANTOM.CORP
+    1.000  SH3@PHANTOM.CORP
+           SH3@PHANTOM.CORP -> DOMAIN ADMINS@PHANTOM.CORP
+    1.000  DA-NOPW2@PHANTOM.CORP
+           DA-NOPW2@PHANTOM.CORP -> DOMAIN ADMINS@PHANTOM.CORP
+    1.000  ALICE@PHANTOM.CORP
+           ALICE@PHANTOM.CORP -> SUBDAS@PHANTOM.CORP -> DOMAIN ADMINS@PHANTOM.CORP
+
+==============================================================================
+4. TRACK 2: DOES INFERENCE FIND TIER ZERO WITHOUT LABELS?
+==============================================================================
+  nodes with protection signal > 0: 0 of 355 (SharpHound collects no MFA/PIM/conditional-access data)
+  inferred jewels: 2;  of which Tier Zero: 2 of 19
+  Tier Zero among the top-19 inferred nodes: 4 of 19
+    1.000 TIER-0 WRAITH.CORP                        protection=0.00 exclusivity=0.71 terminality=1.00 authority=0.00 guardedness=1.00 -> 1.00
+    0.954 TIER-0 GHOST.CORP                         protection=0.00 exclusivity=0.67 terminality=1.00 authority=0.00 guardedness=0.90 -> 0.95
+    0.717 TIER-0 PHANTOM.CORP                       protection=0.00 exclusivity=0.39 terminality=1.00 authority=0.00 guardedness=0.51 -> 0.72
+    0.610 TIER-0 ADMINISTRATORS@PHANTOM.CORP        protection=0.00 exclusivity=0.71 terminality=0.00 authority=1.00 guardedness=1.00 -> 0.61
+    0.610        ACCOUNT OPERATORS@PHANTOM.CORP     protection=0.00 exclusivity=0.71 terminality=0.00 authority=1.00 guardedness=1.00 -> 0.61
+    0.610        SERVER OPERATORS@PHANTOM.CORP      protection=0.00 exclusivity=0.71 terminality=0.00 authority=0.00 guardedness=1.00 -> 0.61
+
+==============================================================================
+5. RANKING ON THE REAL GRAPH (SYNTHETIC ALERTS: generic scenario)
+==============================================================================
+  nDCG@10  labelled Tier Zero 0.396   inferred 0.050   severity+IOC 0.132
+  The attacker is the most exposed principal by construction (favourable
+  scenario). Read this as 'the method runs and behaves on real structure',
+  not as a triage result.

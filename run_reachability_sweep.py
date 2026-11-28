@@ -9,10 +9,14 @@ reachability and ranking quality, measured at Pearson r = -0.952. Replication
 across four topologies (`run_replication.py`) did not reproduce it, and the
 cross-topology numbers suggested why:
 
-    tiered    6.6% mean jewel reachability -> nDCG 0.969
-    sprawl   22.0%                          -> nDCG 0.474
+    siloed    4.1% mean jewel reachability -> nDCG 0.529
+    tiered    6.4%                          -> nDCG 0.969
+    sprawl   24.7%                          -> nDCG 0.474
     flat    100.0%                          -> nDCG 0.026
-    siloed    0.0%                          -> nDCG 0.026
+
+(Corrected 2026-11-28 against run_replication.py output. An earlier copy of
+this table showed siloed at 0.0% / 0.026, which was flat's quality; it reached
+the mid-semester deck, slide 10.)
 
 That is not monotonic. Both EXTREMES rank badly, and for different reasons:
 
@@ -113,6 +117,12 @@ print(f"  at p=100% (reach {worst_high[1] * 100:.1f}%): nDCG={worst_high[3]:.3f}
 
 is_inverted_u = best[3] > worst_low[3] + 0.02 and best[3] > worst_high[3] + 0.02
 print(f"\n  Inverted-U shape: {'CONFIRMED' if is_inverted_u else 'NOT CONFIRMED'}")
+if not is_inverted_u and worst_low[1] > 0.05:
+    print(
+        f"    Expected on this sweep: its lowest reachability is {worst_low[1] * 100:.1f}%,\n"
+        "    so it spans only the right limb. Left-limb evidence comes from the\n"
+        "    cross-topology replication (run_replication.py), not from here."
+    )
 
 # Does the blast-score CV explain ranking quality better than reachability does?
 from blastradar.eval.mechanism import pearson  # noqa: E402

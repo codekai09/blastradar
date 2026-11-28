@@ -129,11 +129,58 @@ def measure_dispersion(
     return Dispersion(cv=cv, mean=mean, stdev=stdev, gate=gate)
 
 
+# ---------------------------------------------------------------------------
+# HEAD-TIE GATE (review item 3, run_tie_gate.py)
+#
+# E6 (pre-registered, fresh seeds) found the share of principals tied at the top
+# blast score predicts ranking quality better than CV (pooled r -0.898 vs
+# +0.832), and unlike CV it also tracks the far left limb, where many zero
+# scores inflate CV. The batch version used here: the share of alerts in the
+# batch whose entity ties the batch's maximum blast score. Many ties at the top
+# means the term cannot separate the head of the queue, so it is attenuated.
+#
+# Thresholds are calibrated by run_tie_gate.py on the same tiered sweep, at the
+# same quality levels the CV thresholds sit at; S1-S5 stay held out.
+# ---------------------------------------------------------------------------
+
+# RESULT (pre-registered, 1,000 held-out runs): NOT ADOPTED. Tie gate 0.312 vs
+# CV gate 0.341 mean nDCG; S5 0.331 vs 0.461. Head-tie share predicts how useful
+# the graph is across an ORG (E6), but as a per-BATCH gate it misses S5, where
+# the decoys are distinct (low tie) yet misleading. CV stays the default; this
+# is kept as an option with its calibrated thresholds so the result reproduces.
+
+#: Head-tie share at or below which the blast term earns full weight (calibrated).
+TIE_LO = 0.0869
+#: Head-tie share at or above which the blast term is fully suppressed (calibrated).
+TIE_HI = 0.4803
+
+
+def measure_head_tie(alerts: list[Alert], index: BlastRadiusIndex) -> float:
+    scores = [index.score_for(a.entity_id) for a in alerts]
+    if not scores:
+        return 1.0
+    top = max(scores)
+    if top <= 1e-9:
+        return 1.0
+    return sum(1 for x in scores if abs(x - top) < 1e-9) / len(scores)
+
+
+def tie_gate(tie: float, lo: float | None = None, hi: float | None = None) -> float:
+    lo = TIE_LO if lo is None else lo
+    hi = TIE_HI if hi is None else hi
+    if tie <= lo:
+        return 1.0
+    if tie >= hi:
+        return 0.0
+    return (hi - tie) / (hi - lo)
+
+
 def rank_alerts_adaptive(
     alerts: list[Alert],
     snapshot: GraphSnapshot,
     index: BlastRadiusIndex,
     weights: Weights = DEFAULT_WEIGHTS,
+    statistic: str = "cv",
 ) -> tuple[list[ScoredAlert], Dispersion]:
     """Rank with the blast term gated on its own informativeness.
 
@@ -142,6 +189,11 @@ def rank_alerts_adaptive(
     silently changed the weights would violate the project's whole premise.
     """
     disp = measure_dispersion(alerts, index)
+    if statistic == "tie":
+        disp = Dispersion(cv=disp.cv, mean=disp.mean, stdev=disp.stdev,
+                          gate=tie_gate(measure_head_tie(alerts, index)))
+    elif statistic != "cv":
+        raise ValueError(f"unknown gate statistic {statistic!r}")
 
     gated = Weights(
         severity=weights.severity,

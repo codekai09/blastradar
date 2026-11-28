@@ -1,0 +1,64 @@
+==============================================================================
+E1/E3: TRACK 1 HEADLINE ACROSS 10 ORGS x 20 NOISE DRAWS (200 runs/scenario)
+==============================================================================
+  scenario                  sev  sev+IOC     BR  E-loss   BR-sev            95% CI       W/T/L
+  S1 tier0-approach       0.000    0.416  0.533   0.545   +0.533  [+0.501,+0.565]     196/4/0
+  S2 flat-exfil           0.000    0.000  0.157   0.155   +0.157  [+0.129,+0.188]    79/121/0
+  S3 saturated-tier0      0.148    1.000  0.520   0.487   +0.372  [+0.333,+0.412]     198/1/1
+  S4 choke-point          0.000    0.000  0.022   0.071   +0.022  [+0.012,+0.034]    13/187/0
+  S5 decoy-proximity      0.435    1.000  0.324   0.227   -0.112  [-0.129,-0.095]   22/23/155
+  MEAN (1000 runs)        0.117    0.483  0.311   0.297
+
+  E1 VERDICT
+    'no losses vs severity-only': DOES NOT SURVIVE
+    'S1 win'                    : SURVIVES
+    sev+IOC vs BlastRadar mean  : 0.483 vs 0.311
+
+  E3 VERDICT (expected-loss fusion)
+    mean 0.297 vs additive 0.311 (-0.014); worst scenario -0.097; vs sev+IOC -0.186
+    DO NOT ADOPT
+
+==============================================================================
+E2: WHERE DOES S1's INITIAL-ACCESS ALERT (phish on a low-privilege user) LAND?
+==============================================================================
+    severity     mean rank   45.6   median  45.5   in top 10: 0/200
+    sevioc       mean rank   31.0   median  31.0   in top 10: 0/200
+    blastradar   mean rank   38.1   median  38.0   in top 10: 0/200
+    incident     mean rank    7.9   median   5.0   in top 10: 133/200
+    PREDICTION (BlastRadar ranks it worse than severity-only): NOT CONFIRMED
+    'incident' is an UPPER BOUND: it assumes the SIEM already correlated the chain.
+
+==============================================================================
+E4: SCALE (S1, org 1337, 20 noise seeds)
+==============================================================================
+  noise alerts  sev ATTFP  sev+IOC  BR ATTFP  BR nDCG
+            60       22.3      2.4       1.1    0.696
+          1000      366.1     28.4       1.2    0.599
+          3000     1094.0     83.3       1.6    0.518
+
+==============================================================================
+E4b: SCALE WITH NOISE CONCENTRATED ON PRIVILEGED ACCOUNTS (1,000 alerts, S1)
+==============================================================================
+   f on top decile  sev ATTFP  sev+IOC  BR ATTFP  BR nDCG
+              0.00      366.4     27.6       1.2    0.592
+              0.25      366.4     27.6       1.6    0.542
+              0.50      366.4     27.6       1.9    0.476
+
+==============================================================================
+E5: GRAPH STALENESS (alerts on a graph evolved k days; scored with day 0)
+==============================================================================
+   k days     tau  top-10 overlap  ATTFP fresh  ATTFP stale
+        7   0.993          9.7/10          1.0          1.0
+       30   0.991          9.7/10          1.0          1.0
+       90   0.969          9.1/10          1.0          1.0
+  Note: evolve_org drift is modest by design; a planted escalation (Track 3) is
+  the case where staleness is fatal, since the stale graph cannot see it at all.
+
+==============================================================================
+E6: O6, TOP-TIE SHARE VS CV (fresh seeds 4000-4009)
+==============================================================================
+  tiered   n= 90  r(CV,nDCG) +0.914   r(tie,nDCG) -0.907
+  siloed   n= 90  r(CV,nDCG) +0.797   r(tie,nDCG) -0.901
+  sprawl   n= 90  r(CV,nDCG) +0.913   r(tie,nDCG) -0.913
+  pooled   n=270  r(CV,nDCG) +0.832   r(tie,nDCG) -0.898
+  VERDICT: CONFIRMED (tie share stronger in 2/3 archetypes)

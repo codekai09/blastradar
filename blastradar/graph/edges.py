@@ -78,6 +78,19 @@ class EdgeType(str, Enum):
     # --- Runs-as / service identity ---
     RUNS_AS = "RUNS_AS"
 
+    # --- Certificate services and Kerberos delegation (ingest/bloodhound.py) ---
+    #: Principal can enrol in an ESC1-vulnerable template on a CA trusted for
+    #: domain authentication, so it can request a certificate as any user. The
+    #: template and CA are collapsed into a single principal -> domain edge.
+    ADCS_ESC1 = "ADCS_ESC1"
+    #: Host with unconstrained delegation: coerce a DC to authenticate to it
+    #: and capture the DC's TGT (host -> domain).
+    COERCE_TO_TGT = "COERCE_TO_TGT"
+    #: Constrained delegation: impersonate any user to the listed service.
+    ALLOWED_TO_DELEGATE = "ALLOWED_TO_DELEGATE"
+    #: Resource-based constrained delegation already configured on the target.
+    ALLOWED_TO_ACT = "ALLOWED_TO_ACT"
+
 
 #: Base exploitation cost per edge type.
 #:
@@ -126,6 +139,13 @@ BASE_COST: dict[EdgeType, float] = {
     # challenge and the loud audit trail. A defender who has actually
     # configured approval workflows can raise this via PIM_APPROVAL_SURCHARGE.
     EdgeType.ELIGIBLE_FOR_ROLE: 3.0,
+    # Certificate abuse and delegation. Well tooled (Certipy, Rubeus) and quiet
+    # by default, so cheaper than lateral movement; coercion needs an extra
+    # step (forcing the DC to authenticate) and is priced above the rest.
+    EdgeType.ADCS_ESC1: 1.0,
+    EdgeType.ALLOWED_TO_ACT: 1.0,
+    EdgeType.ALLOWED_TO_DELEGATE: 1.2,
+    EdgeType.COERCE_TO_TGT: 1.5,
 }
 
 

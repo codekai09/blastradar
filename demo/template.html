@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlastRadar triage demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an evaluation console an examiner can poke at
+   IDEA a survey map of the alert queue: each alert's route from its SIEM rank to its BlastRadar rank, attack paths drawn as routes to a summit
+   PICTURE slope chart, stock queue left, BlastRadar right, true positives traced in route magenta
+   COLOUR land ground, ink, sea panels, contour brown for secondary, route magenta for what matters
+   TYPE Overpass 800 + Overpass
+   LAYOUT laptop: slope chart left, metrics/weights/detail right; phone: title, chart, controls, detail */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e6eef0);--sea:light-dark(#bfe3ee,#16323e);--sea2:light-dark(#e3f2f6,#122a34);--brown:light-dark(#a8551b,#e0a06e);--route:light-dark(#d6127e,#ff5aa8);--quiet:light-dark(#9aa6ab,#4f6670);--rule:light-dark(#d7ddd8,#24404c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(28px,4vw,40px)}h2{font-size:clamp(22px,3vw,30px);margin-bottom:12px}h3{font-size:18px;margin-bottom:6px}
+p{margin:0 0 10px;max-width:70ch}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between}
+.finding{font-size:18px;margin-top:8px}
+.finding b{color:var(--route)}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.tabs button{font:600 15px Overpass,sans-serif;min-height:44px;padding:0 14px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tabs button:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--route);outline-offset:2px}
+.tabs small{font-weight:400;opacity:.8;margin-left:6px}
+.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:24px;align-items:start}
+.panel{background:var(--sea2);border:1px solid var(--rule);border-radius:8px;padding:16px}
+.fig{position:relative;min-height:560px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Overpass,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--sea2);stroke-width:4px;cursor:pointer}
+svg .head{font-weight:800;font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:10px}
+.stat .v{font-size:clamp(24px,3vw,32px);font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stat .l{font-size:13px}
+.stat.me .v{color:var(--route)}
+.sl{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;align-items:center;gap:10px;margin:6px 0}
+.sl label{font-size:15px}.sl output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:44px;accent-color:var(--route)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.btn{font:600 15px Overpass,sans-serif;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+.note{font-size:14px}
+.ok{color:light-dark(#1f6b3a,#7fd39a)}.bad{color:var(--route);font-weight:600}
+.route{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0}
+.stn{border:2px solid var(--ink);border-radius:999px;padding:2px 10px;background:var(--bg);font-size:14px;overflow-wrap:anywhere}
+.stn.j{border-color:var(--route);color:var(--route);font-weight:800}
+.leg{font-size:13px;color:var(--brown);white-space:nowrap}
+.leg b{color:var(--ink);font-weight:600}
+code,.math{font:14px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.math{background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:8px;display:block}
+.tag{display:inline-block;font-size:13px;font-weight:600;border-radius:4px;padding:1px 7px;border:1px solid currentColor;white-space:nowrap}
+.tag.tp{color:var(--route)}.tag.live{color:light-dark(#1f6b3a,#7fd39a)}.tag.open{color:var(--brown)}.tag.overturned{color:var(--quiet)}
+.exp{border-left:0;margin-top:12px;font-size:15px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top;font-size:15px}
+th{font-size:13px;font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.bars .b{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 4em;gap:10px;align-items:center;margin:4px 0;font-size:14px}
+.bars .t{height:12px;background:var(--sea);border-radius:2px;overflow:hidden}.bars .t i{display:block;height:100%;background:var(--brown)}
+.bars .lab{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.sea{background:var(--sea)}
+footer{font-size:14px}
+.q{list-style:none;margin:0;padding:0;max-height:560px;overflow-y:auto;border:1px solid var(--rule);border-radius:6px;background:var(--bg)}
+.q li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--rule)}
+.q li.done{opacity:.45}
+.q .t{cursor:pointer;font-size:15px}.q .meta{font-size:13px;color:var(--brown)}
+.q .why{grid-column:1/-1;font-size:14px;background:var(--sea2);padding:6px 8px;border-radius:4px}
+.q .acts{display:flex;gap:6px}
+.q .acts button{min-height:44px;padding:0 10px;font:600 14px Overpass,sans-serif;border-radius:6px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+.q .acts .esc{border-color:var(--route);color:var(--route)}
+input[type=text]{font:16px Overpass,sans-serif;min-height:44px;padding:0 10px;border:1px solid var(--ink);border-radius:6px;background:var(--bg);color:var(--ink)}
+textarea{width:100%;min-height:120px;font:13px ui-monospace,Menlo,monospace;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+@media(max-width:900px){.grid,.two{grid-template-columns:minmax(0,1fr)}.fig{min-height:520px}}
+@media(max-width:600px){.stats{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)}.stat .l{font-size:13px}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);font-weight:600;flex:none}.bars .b{grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.5em}}
+@media(prefers-reduced-motion:no-preference){svg path.tp{stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 1.1s ease-out forwards}@keyframes draw{to{stroke-dashoffset:0}}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>BlastRadar triage demo</h1>
+        <p class="finding" id="finding"></p>
+      </div>
+      <p class="note" id="orgline"></p>
+    </div>
+    <div class="tabs" role="tablist" id="tabs"></div>
+  </div>
+</header>
+
+<main class="band" style="padding-top:0">
+  <div class="wrap grid">
+    <section class="panel" aria-label="Queue comparison">
+      <h3 id="figtitle">Where each alert lands</h3>
+      <p class="note">Left: a stock SIEM queue, ranked by severity. Right: BlastRadar. Magenta routes are true positives. Click any alert to see why it ranks where it does.</p>
+      <div class="fig" id="fig"><svg id="slope" role="img" aria-label="Slope chart of alert ranks"></svg></div>
+    </section>
+
+    <div>
+      <section class="panel">
+        <h3>First real alert reached at</h3>
+        <div class="stats" id="stats"></div>
+        <div class="sl"><label for="w-severity">Severity</label><input type="range" id="w-severity" min="0" max="1" step="0.05"><output id="o-severity"></output></div>
+        <div class="sl"><label for="w-blast">Blast radius</label><input type="range" id="w-blast" min="0" max="1" step="0.05"><output id="o-blast"></output></div>
+        <div class="sl"><label for="w-ioc">Threat intel</label><input type="range" id="w-ioc" min="0" max="1" step="0.05"><output id="o-ioc"></output></div>
+        <div class="sl"><label for="w-choke">Choke bonus</label><input type="range" id="w-choke" min="0" max="0.3" step="0.01"><output id="o-choke"></output></div>
+        <div class="row"><button class="btn" id="reset" type="button">Reset to defaults</button><span class="note" id="head"></span></div>
+        <p class="note" id="check" style="margin-top:8px"></p>
+      </section>
+
+      <section class="panel" style="margin-top:16px" aria-live="polite">
+        <div class="row" style="margin:0 0 6px"><h3 id="d-title" style="margin:0"></h3><span id="d-tag"></span></div>
+        <p class="note" id="d-entity"></p>
+        <div class="route" id="d-route"></div>
+        <p id="d-why"></p>
+        <span class="math" id="d-math"></span>
+      </section>
+
+      <section class="panel exp" style="margin-top:16px">
+        <h3>Pre-registered expectation</h3>
+        <p class="note" id="expect"></p>
+        <p class="note" id="outcome" style="margin:0"></p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<section class="band sea">
+  <div class="wrap">
+    <h2>What holds up, what was overturned, what is open</h2>
+    <p>Every figure is produced by the named script. Overturned claims stay on the page because how they died is part of the evidence.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>Status</th><th>Claim</th><th>Figure</th><th>Source</th></tr></thead><tbody id="findings"></tbody></table></div>
+  </div>
+</section>
+
+<section class="band" id="study">
+  <div class="wrap">
+    <h2>Analyst study mode</h2>
+    <p>A timed triage task for volunteers. Each participant works all five scenarios, alternating between the stock queue (severity order, no reasons) and BlastRadar's queue (re-ranked, with reasons). Which condition comes first is set by the participant ID, so half start each way. Open an alert to read it, then escalate it if you think it is part of a real attack or dismiss it. Finish the trial when you would hand over. Nothing is stored or sent: copy the results at the end. Ask for consent first, and use an ID, not a name.</p>
+    <div id="st-start" class="row"><label for="st-id">Participant ID</label><input type="text" id="st-id" value="P01" maxlength="16"><button class="btn" id="st-go" type="button">Start study</button></div>
+    <div id="st-trial" hidden>
+      <div class="row" style="margin-bottom:8px"><strong id="st-head"></strong><span class="note" id="st-clock"></span><button class="btn" id="st-next" type="button">Finish trial</button></div>
+      <ul class="q" id="st-q"></ul>
+    </div>
+    <div id="st-done" hidden>
+      <h3>Study complete</h3>
+      <div class="scroll"><table><thead><tr><th>Trial</th><th>Condition</th><th>Seconds to first real alert</th><th>Opened before it</th><th>Correct escalations</th><th>Wrong escalations</th></tr></thead><tbody id="st-sum"></tbody></table></div>
+      <div class="row"><button class="btn" id="st-copy" type="button">Copy results (JSON)</button><span class="note" id="st-copied"></span></div>
+      <textarea id="st-json" readonly aria-label="Results JSON"></textarea>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="ext"></section>
+
+<footer class="band sea">
+  <div class="wrap">
+    <p>Synthetic evaluation: scenarios S1–S5 run on a seeded 458-node tiered org (seed 1337); win/tie/loss on the tabs is for this one draw. Across 1,000 re-randomised runs S5 loses in 78% of them. Three of the five are built for BlastRadar to lose. Rebuild this page with <code>python3 demo.py --bloodhound ad_sampledata.zip</code>. <span id="built"></span></p>
+  </div>
+</footer>
+
+<script id="data" type="application/json">/*__DATA__*/null</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DEF = D.weights;
+const W = {...DEF};
+let si = 0, sel = null;
+
+function scoreOf(a, w) {
+  const t = w.severity + w.blast + w.ioc;
+  if (t === 0) return a.c.severity * 0;
+  const s = w.severity / t * a.c.severity + w.blast / t * a.c.blast_radius
+          + w.ioc / t * a.c.ioc_confidence + w.choke * a.c.choke_point;
+  return Math.min(1, s);
+}
+function rank(alerts, w) {
+  return alerts.map(a => ({a, s: scoreOf(a, w)}))
+    .sort((x, y) => (y.s - x.s) || (y.a.c.severity - x.a.c.severity) || (x.a.id < y.a.id ? -1 : x.a.id > y.a.id ? 1 : 0))
+    .map(r => r.a.id);
+}
+function metrics(order, rel) {
+  const dcg = arr => arr.slice(0, 10).reduce((s, r, i) => s + r / Math.log2(i + 2), 0);
+  const rels = order.map(id => rel[id] || 0);
+  const ideal = Object.values(rel).sort((a, b) => b - a);
+  const idcg = dcg(ideal);
+  const first = rels.findIndex(r => r > 0);
+  return {ndcg: idcg > 0 ? dcg(rels) / idcg : 0, attfp: first < 0 ? null : first + 1};
+}
+const S = () => D.synthetic.scenarios[si];
+const relOf = sc => Object.fromEntries(sc.alerts.map(a => [a.id, a.rel]));
+const sameAs = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const isDefault = () => ['severity', 'blast', 'ioc', 'choke'].every(k => Math.abs(W[k] - DEF[k]) < 1e-9);
+
+function tabs() {
+  $('tabs').innerHTML = D.synthetic.scenarios.map((s, i) => {
+    const b = s.metrics.python, v = s.metrics.severity;
+    const out = b.ndcg > v.ndcg + 1e-9 ? 'win' : b.ndcg < v.ndcg - 1e-9 ? 'loss' : 'tie';
+    return `<button role="tab" type="button" id="tab-${i}" aria-selected="${i === si}">${esc(s.name.split(' ')[0])}<small>${esc(s.name.split(' ').slice(1).join(' '))} · ${out}</small></button>`;
+  }).join('');
+  D.synthetic.scenarios.forEach((_, i) => $('tab-' + i).onclick = () => { si = i; sel = null; render(); });
+}
+
+function render() {
+  const sc = S(), rel = relOf(sc), byId = Object.fromEntries(sc.alerts.map(a => [a.id, a]));
+  const br = rank(sc.alerts, W), sev = sc.orders.severity;
+  const mB = metrics(br, rel), mS = metrics(sev, rel), mI = metrics(sc.orders.sevioc, rel);
+  if (!sel || !byId[sel]) sel = br.find(id => rel[id] > 0) || br[0];
+  tabs();
+  const fmt = v => v == null ? 'none' : '#' + v;
+  $('finding').innerHTML = `${esc(sc.description)} First real alert: <b>${fmt(mS.attfp)}</b> in a stock SIEM queue, <b>${fmt(mB.attfp)}</b> in BlastRadar.`;
+  $('orgline').textContent = `${D.synthetic.org.nodes} nodes · ${D.synthetic.org.edges} edges · ${D.synthetic.org.jewels.length} crown jewels · ${sc.alerts.length} alerts, ${sc.alerts.filter(a => a.rel > 0).length} real`;
+  $('stats').innerHTML = [
+    ['Severity only', mS], ['Severity + intel', mI], ['BlastRadar', mB]
+  ].map(([l, m], i) => `<div class="stat${i === 2 ? ' me' : ''}"><div class="v">${fmt(m.attfp)}</div><div class="l">${esc(l)}<br>nDCG@10 ${m.ndcg.toFixed(3)}</div></div>`).join('');
+  for (const k of ['severity', 'blast', 'ioc', 'choke']) { $('w-' + k).value = W[k]; $('o-' + k).textContent = W[k].toFixed(2); }
+  const defTop = sc.orders.python[0];
+  $('head').innerHTML = br[0] === defTop ? 'Top alert unchanged from the defaults.' : `<span class="bad">Top alert changed: ${esc(br[0])} (was ${esc(defTop)}).</span>`;
+  $('check').innerHTML = isDefault()
+    ? (sameAs(br, sc.orders.python) ? '<span class="ok">Browser ranking matches the Python pipeline alert for alert.</span>' : '<span class="bad">Browser ranking differs from the Python pipeline. Do not trust this page.</span>')
+    : 'Weights moved: ranking recomputed in the browser with the same formula as scoring/fusion.py.';
+  $('expect').textContent = sc.expectation;
+  const d = mB.ndcg - mS.ndcg, dI = mB.ndcg - mI.ndcg;
+  $('outcome').textContent = `At these weights: nDCG ${d >= 0 ? '+' : ''}${d.toFixed(3)} vs severity only, ${dI >= 0 ? '+' : ''}${dI.toFixed(3)} vs severity + intel.`;
+  drawState = {sc, byId, br, sev, rel};
+  draw();
+  detail(byId[sel], br.indexOf(sel) + 1, sev.indexOf(sel) + 1);
+}
+
+function detail(a, rB, rS) {
+  $('d-title').textContent = a.title;
+  $('d-tag').innerHTML = a.rel > 0 ? '<span class="tag tp">true positive</span>' : '<span class="tag overturned">noise</span>';
+  $('d-entity').textContent = `${a.label} · ${a.id} · BlastRadar #${rB}, stock queue #${rS}`;
+  const p = a.path;
+  $('d-route').innerHTML = !p ? '<span class="note">No path to any crown jewel.</span>' :
+    p.nodes.map((n, i) => {
+      const last = i === p.nodes.length - 1;
+      const st = `<span class="stn${last ? ' j' : ''}" title="${esc(n.kind)}">${esc(n.label)}</span>`;
+      if (last) return st;
+      const e = p.steps[i];
+      return st + `<span class="leg"><b>${esc(e.type)}</b> ${e.cost.toFixed(2)}${e.flags.length ? ' · ' + esc(e.flags.join(', ')) : ''} →</span>`;
+    }).join('') + (p ? `<span class="leg">total cost <b>${p.cost.toFixed(2)}</b></span>` : '');
+  $('d-why').textContent = a.why;
+  const t = W.severity + W.blast + W.ioc || 1, c = a.c;
+  const total = scoreOf(a, W);
+  $('d-math').textContent =
+    `${(W.severity / t).toFixed(3)}×${c.severity.toFixed(3)} sev + ${(W.blast / t).toFixed(3)}×${c.blast_radius.toFixed(3)} blast + ${(W.ioc / t).toFixed(3)}×${c.ioc_confidence.toFixed(3)} intel + ${W.choke.toFixed(3)}×${c.choke_point.toFixed(3)} choke = ${total.toFixed(4)}` +
+    `\nblast = criticality × exp(−${D.decay} × path cost)`;
+}
+
+let drawState = null;
+const svg = $('slope');
+function draw() {
+  if (!drawState) return;
+  const {byId, br, sev, rel} = drawState;
+  const Wd = svg.clientWidth, H = svg.clientHeight;
+  const narrow = Wd < 520, N = 15, top = 34;
+  const tps = Object.keys(rel).filter(k => rel[k] > 0);
+  const overL = tps.filter(k => sev.indexOf(k) + 1 > N).sort((a, b) => sev.indexOf(a) - sev.indexOf(b));
+  const overR = tps.filter(k => br.indexOf(k) + 1 > N).sort((a, b) => br.indexOf(a) - br.indexOf(b));
+  const lane = 20, bottom = 36 + lane * Math.max(1, overL.length, overR.length);
+  const rowH = (H - top - bottom) / N, padL = narrow ? 64 : Math.min(250, Wd * 0.36), padR = padL;
+  const xL = padL, xR = Wd - padR;
+  const ySide = (r, id, over) => r <= N ? top + (r - 0.5) * rowH
+    : over.includes(id) ? top + N * rowH + 32 + over.indexOf(id) * lane : top + N * rowH + 14;
+  const show = new Set([...sev.slice(0, N), ...br.slice(0, N), ...tps]);
+  const budget = Math.max(4, Math.floor((padL - 14) / 7.2));
+  const short = (s, n) => s.length > n ? s.slice(0, Math.max(1, n - 1)) + '…' : s;
+  const lab = (a, r) => narrow ? `#${r}` : short(`#${r} ${a.label.split('@')[0]} · ${a.title}`, budget);
+  let lines = '', texts = '';
+  for (const id of show) {
+    const a = byId[id], rs = sev.indexOf(id) + 1, rb = br.indexOf(id) + 1, tp = rel[id] > 0, on = id === sel;
+    if (rs > N && rb > N && !tp) continue;
+    const y1 = ySide(rs, id, overL), y2 = ySide(rb, id, overR), mx = (xL + xR) / 2;
+    lines += `<path data-id="${esc(id)}" class="${tp ? 'tp' : ''}" d="M${xL},${y1} C${mx},${y1} ${mx},${y2} ${xR},${y2}" fill="none" stroke="${tp ? 'var(--route)' : 'var(--quiet)'}" stroke-width="${tp ? 4 : on ? 3 : 1.2}" opacity="${tp || on ? 1 : .55}"/>`;
+    lines += `<circle cx="${xL}" cy="${y1}" r="${tp ? 5 : 3}" fill="${tp ? 'var(--route)' : 'var(--quiet)'}"/><circle cx="${xR}" cy="${y2}" r="${tp ? 5 : 3}" fill="${tp ? 'var(--route)' : 'var(--quiet)'}"/>`;
+    const wt = tp || on ? ' style="font-weight:800"' : '';
+    if (rs <= N || tp) texts += `<text data-id="${esc(id)}" x="${xL - 8}" y="${y1 + 4}" text-anchor="end"${wt}>${esc(lab(a, rs))}</text>`;
+    if (rb <= N || tp) texts += `<text data-id="${esc(id)}" x="${xR + 8}" y="${y2 + 4}"${wt}>${esc(lab(a, rb))}</text>`;
+  }
+  const yo = top + N * rowH + 14;
+  svg.innerHTML =
+    `<text class="head" x="${xL - 8}" y="18" text-anchor="end">Stock SIEM</text><text class="head" x="${xR + 8}" y="18">BlastRadar</text>` +
+    `<line x1="${xL}" x2="${xL}" y1="${top - 6}" y2="${top + N * rowH}" stroke="var(--rule)" stroke-width="2"/><line x1="${xR}" x2="${xR}" y1="${top - 6}" y2="${top + N * rowH}" stroke="var(--rule)" stroke-width="2"/>` +
+    `<line x1="${xL - 4}" x2="${xR + 4}" y1="${yo}" y2="${yo}" stroke="var(--rule)" stroke-dasharray="4 4"/>` +
+    lines + texts;
+  svg.querySelectorAll('[data-id]').forEach(el => el.addEventListener('click', () => { sel = el.dataset.id; render(); }));
+}
+const ro = new ResizeObserver(draw); ro.observe(svg);
+
+for (const k of ['severity', 'blast', 'ioc', 'choke']) $('w-' + k).addEventListener('input', e => { W[k] = +e.target.value; render(); });
+$('reset').onclick = () => { Object.assign(W, DEF); render(); };
+
+$('findings').innerHTML = D.findings.map(f =>
+  `<tr><td data-l="Status"><span class="tag ${esc(f.status)}">${esc(f.status)}</span></td><td data-l="Claim">${esc(f.claim)}</td><td data-l="Figure">${esc(f.figure)}</td><td data-l="Source"><code>${esc(f.source)}</code></td></tr>`).join('');
+
+const X = D.external;
+if (!X) {
+  $('ext').innerHTML = '<div class="wrap"><h2>Real Active Directory graph</h2><p>Not included in this build. Rebuild with <code>python3 demo.py --bloodhound path/to/sharphound.zip</code>.</p></div>';
+} else {
+  const pct = v => (v * 100).toFixed(1) + '%';
+  const route = p => !p ? '' : p.nodes.map((n, i) => `<span class="stn${i === p.nodes.length - 1 ? ' j' : ''}">${esc(n.label)}</span>` + (i < p.steps.length ? `<span class="leg"><b>${esc(p.steps[i].type)}</b> →</span>` : '')).join('');
+  const maxR = Math.max(...X.reach.map(r => r.share), 1e-9);
+  $('ext').innerHTML = `<div class="wrap">
+    <h2>Real Active Directory: ${X.reaching} of ${X.principals} principals have a path to Tier Zero</h2>
+    <p>The same scoring code, unchanged, on ${esc(X.source)} (${esc(X.domains.join(', '))}): ${X.nodes} nodes, ${X.edges} edges, ${X.jewels} Tier Zero objects identified by well-known SID, not by hand. No alerts exist in this data, so this section shows structure, not triage quality. Paths through ${esc(X.not_imported.slice(0, 4).map(s => s.split(' (')[0]).join(', '))} and more are not imported, so blast radius here is a lower bound.</p>
+    <div class="two">
+      <div><h3>Most exposed principals</h3>${X.exposed.map(e => `<div class="route">${route(e.path)}</div>`).join('')}</div>
+      <div><h3>Share of principals reaching each Tier Zero object</h3><div class="bars">${X.reach.slice(0, 10).map(r => `<div class="b"><span class="lab" title="${esc(r.label)}">${esc(r.label)}</span><span class="t"><i style="width:${(r.share / maxR * 100).toFixed(1)}%"></i></span><span class="n" style="text-align:right">${pct(r.share)}</span></div>`).join('')}</div>
+      <h3 style="margin-top:16px">Without labels</h3><p class="note">Track 2 inference flags ${X.inferred.count} node(s), ${X.inferred.tier0} of them Tier Zero: ${esc(X.inferred.labels.join(', '))}. SharpHound collects no MFA or PIM data, so the protection signal is zero everywhere here.</p></div>
+    </div></div>`;
+}
+
+// ---- study mode -----------------------------------------------------------
+const ST = {pid: '', trials: [], i: 0, t0: 0, log: [], opened: new Set(), tick: null};
+const hashStr = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+function stStart() {
+  ST.pid = $('st-id').value.trim() || 'P00';
+  const flip = hashStr(ST.pid) % 2;
+  ST.trials = D.synthetic.scenarios.map((sc, i) => ({sc, cond: (i + flip) % 2 ? 'BlastRadar' : 'Stock'}));
+  ST.results = []; ST.i = 0;
+  $('st-start').hidden = true; $('st-done').hidden = true; $('st-trial').hidden = false;
+  stTrial();
+}
+function stTrial() {
+  const {sc, cond} = ST.trials[ST.i];
+  const order = cond === 'BlastRadar' ? rank(sc.alerts, DEF) : sc.orders.severity;
+  const by = Object.fromEntries(sc.alerts.map(a => [a.id, a]));
+  ST.log = []; ST.opened = new Set(); ST.t0 = performance.now();
+  $('st-head').textContent = `Trial ${ST.i + 1} of ${ST.trials.length} · ${cond === 'BlastRadar' ? 'Queue B' : 'Queue A'}`;
+  $('st-q').innerHTML = order.map((id, k) => {
+    const a = by[id];
+    const meta = `severity ${a.c.severity.toFixed(2)} · intel ${a.c.ioc_confidence.toFixed(2)}`;
+    const why = `<div class="why" hidden>${cond === 'BlastRadar' ? esc(a.why) : 'No graph context in this queue.'}</div>`;
+    return `<li data-id="${esc(id)}"><div><div class="t" tabindex="0">#${k + 1} ${esc(a.title)} · ${esc(a.label)}</div><div class="meta">${esc(meta)}</div></div><div class="acts"><button class="esc" type="button">Escalate</button><button type="button">Dismiss</button></div>${why}</li>`;
+  }).join('');
+  $('st-q').scrollTop = 0;
+  $('st-q').querySelectorAll('li').forEach(li => {
+    const id = li.dataset.id, t = li.querySelector('.t');
+    const open = () => { li.querySelector('.why').hidden = false; if (!ST.opened.has(id)) { ST.opened.add(id); ST.log.push([stNow(), 'open', id]); } };
+    t.onclick = open; t.onkeydown = e => { if (e.key === 'Enter') open(); };
+    const [eb, db] = li.querySelectorAll('.acts button');
+    eb.onclick = () => { ST.log.push([stNow(), 'escalate', id]); li.classList.add('done'); };
+    db.onclick = () => { ST.log.push([stNow(), 'dismiss', id]); li.classList.add('done'); };
+  });
+  clearInterval(ST.tick);
+  ST.tick = setInterval(() => { $('st-clock').textContent = stNow().toFixed(0) + ' s'; }, 500);
+}
+const stNow = () => (performance.now() - ST.t0) / 1000;
+function stFinish() {
+  const {sc, cond} = ST.trials[ST.i];
+  const rel = relOf(sc);
+  const esc1 = ST.log.find(([, act, id]) => act === 'escalate' && rel[id] > 0);
+  const firstIdx = esc1 ? ST.log.indexOf(esc1) : -1;
+  const openedBefore = ST.log.slice(0, firstIdx < 0 ? ST.log.length : firstIdx).filter(e => e[1] === 'open').length;
+  const escs = ST.log.filter(e => e[1] === 'escalate');
+  ST.results.push({participant: ST.pid, trial: ST.i + 1, scenario: sc.name, condition: cond,
+    seconds_to_first_true_escalation: esc1 ? +esc1[0].toFixed(1) : null, opened_before_it: openedBefore,
+    correct_escalations: escs.filter(e => rel[e[2]] > 0).length, wrong_escalations: escs.filter(e => !(rel[e[2]] > 0)).length,
+    total_seconds: +stNow().toFixed(1), log: ST.log.map(([t, a, id]) => [+t.toFixed(1), a, id])});
+  ST.i += 1;
+  if (ST.i < ST.trials.length) { stTrial(); return; }
+  clearInterval(ST.tick);
+  $('st-trial').hidden = true; $('st-done').hidden = false; $('st-start').hidden = false;
+  $('st-sum').innerHTML = ST.results.map(r => `<tr><td>${r.trial} · ${esc(r.scenario)}</td><td>${esc(r.condition)}</td><td class="n">${r.seconds_to_first_true_escalation ?? 'never'}</td><td class="n">${r.opened_before_it}</td><td class="n">${r.correct_escalations}</td><td class="n">${r.wrong_escalations}</td></tr>`).join('');
+  $('st-json').value = JSON.stringify(ST.results, null, 1);
+}
+$('st-go').onclick = stStart;
+$('st-next').onclick = stFinish;
+$('st-copy').onclick = () => {
+  const done = () => { $('st-copied').textContent = 'Copied.'; };
+  try { navigator.clipboard.writeText($('st-json').value).then(done, () => { $('st-json').select(); $('st-copied').textContent = 'Select-all and copy the box below.'; }); }
+  catch (e) { $('st-json').select(); $('st-copied').textContent = 'Select-all and copy the box below.'; }
+};
+$('built').textContent = 'Built ' + D.built + '.';
+render();
+}
+</script>
+</body>
+</html>

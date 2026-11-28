@@ -1,0 +1,499 @@
+==============================================================================
+BLASTRADAR EVALUATION
+==============================================================================
+Synthetic org: 458 nodes, 521 edges, seed=1337
+Crown jewels (6): dev-dc-01, grp-domain-admins, res-customer-db, res-payments, res-source-code, role-global-admin
+Top choke points (share of principals' jewel paths crossing them):
+     11.5%  Eng Staff
+      1.9%  Server Operators
+      1.6%  Service Desk
+      0.5%  user0057@corp.local
+      0.5%  user0136@corp.local
+
+==============================================================================
+PER-SCENARIO RESULTS  (vs severity-only, and vs severity+IOC)
+==============================================================================
+
+[+] S1 tier0-approach  (63 alerts, 3 true positives)
+    Phish to over-privileged service account to admin group, moving toward Tier-0.
+    Pre-registered expectation: BlastRadar SHOULD beat severity-only. This is the hypothesis's home ground.
+      severity-only  : nDCG@10=0.000  P@5=0.000  P@10=0.000  MRR=0.045  ATTFP=22
+      severity+IOC   : nDCG@10=0.403  P@5=0.200  P@10=0.100  MRR=0.500  ATTFP=2
+      BlastRadar     : nDCG@10=0.639  P@5=0.200  P@10=0.100  MRR=1.000  ATTFP=1
+      delta vs sev   : nDCG +0.639   ATTFP -21 positions (better)
+      delta vs sev+IOC: nDCG +0.236   ATTFP -1 positions (better)
+      OUTCOME: WIN
+
+[=] S2 flat-exfil  (62 alerts, 2 true positives)
+    Insider bulk-exports data using legitimate low-tier access. No path to Tier-0.
+    Pre-registered expectation: BlastRadar SHOULD LOSE or tie. Proximity is the wrong signal for data theft that never traverses privilege. This is a structural blind spot, not a tuning bug.
+      severity-only  : nDCG@10=0.000  P@5=0.000  P@10=0.000  MRR=0.034  ATTFP=29
+      severity+IOC   : nDCG@10=0.000  P@5=0.000  P@10=0.000  MRR=0.026  ATTFP=39
+      BlastRadar     : nDCG@10=0.000  P@5=0.000  P@10=0.000  MRR=0.025  ATTFP=40
+      delta vs sev   : nDCG +0.000   ATTFP +11 positions (worse)
+      delta vs sev+IOC: nDCG +0.000   ATTFP +1 positions (worse)
+      OUTCOME: TIE
+
+[+] S3 saturated-tier0  (43 alerts, 1 true positives)
+    Real intrusion at Tier-0 amid many benign Tier-0 alerts. Tests dynamic range.
+    Pre-registered expectation: BlastRadar likely TIES severity-only. When everything in contention is equally close to the crown jewels, proximity carries no information and the fused score collapses back toward severity plus threat intel.
+      severity-only  : nDCG@10=0.000  P@5=0.000  P@10=0.000  MRR=0.083  ATTFP=12
+      severity+IOC   : nDCG@10=1.000  P@5=0.200  P@10=0.100  MRR=1.000  ATTFP=1
+      BlastRadar     : nDCG@10=0.333  P@5=0.000  P@10=0.100  MRR=0.143  ATTFP=7
+      delta vs sev   : nDCG +0.333   ATTFP -5 positions (better)
+      delta vs sev+IOC: nDCG -0.667   ATTFP +6 positions (worse)
+      OUTCOME: WIN
+
+[=] S4 choke-point  (61 alerts, 1 true positives)
+    Low-severity alert on a jump host that many privilege paths traverse.
+    Pre-registered expectation: BlastRadar SHOULD beat severity-only substantially. Severity 0.55 buries this under the 0.9 noise; the choke-point term is what should surface it.
+      severity-only  : nDCG@10=0.000  P@5=0.000  P@10=0.000  MRR=0.019  ATTFP=54
+      severity+IOC   : nDCG@10=0.000  P@5=0.000  P@10=0.000  MRR=0.020  ATTFP=49
+      BlastRadar     : nDCG@10=0.000  P@5=0.000  P@10=0.000  MRR=0.036  ATTFP=28
+      delta vs sev   : nDCG +0.000   ATTFP -26 positions (better)
+      delta vs sev+IOC: nDCG +0.000   ATTFP -21 positions (better)
+      OUTCOME: TIE
+
+[=] S5 decoy-proximity  (38 alerts, 1 true positives)
+    Benign noise clustered near crown jewels; the real attack sits at the edge.
+    Pre-registered expectation: BlastRadar SHOULD LOSE. Privileged infrastructure is noisy infrastructure, and the blast-radius prior amplifies exactly that noise. Quantifying this cost is the point of the scenario.
+      severity-only  : nDCG@10=0.431  P@5=0.200  P@10=0.100  MRR=0.250  ATTFP=4
+      severity+IOC   : nDCG@10=1.000  P@5=0.200  P@10=0.100  MRR=1.000  ATTFP=1
+      BlastRadar     : nDCG@10=0.431  P@5=0.200  P@10=0.100  MRR=0.250  ATTFP=4
+      delta vs sev   : nDCG +0.000   ATTFP +0 positions (same)
+      delta vs sev+IOC: nDCG -0.569   ATTFP +3 positions (worse)
+      OUTCOME: TIE
+
+==============================================================================
+TALLY vs severity-only:  2 win / 3 tie / 0 loss
+==============================================================================
+
+INVENTORY DEGRADATION (20 seeds x 5 scenarios, drop only, no jitter)
+     drop  jewels   mean nDCG@10   stdev  mean ATTFP
+       0%     6.0          0.281   0.249        16.0
+      25%     4.5          0.306   0.274        15.7
+      50%     2.8          0.348   0.316        16.3
+      75%     1.2          0.414   0.379        17.4
+     100%     0.0          0.481   0.449        18.4
+    NOTE: this curve rises as labels are dropped. That is NOT 'labels hurt'.
+    It is driven by WHICH jewels survive, not how many: broadly-reachable
+    jewels flatten the blast-radius distribution and lower its dispersion.
+    Current account: run_reachability_sweep.py (blast-score CV vs nDCG).
+    Superseded monotonic account (r = -0.952): verify_mechanism.py, kept
+    for the record. Fix: criticality/adjusted.py.
+
+EXCLUSIVITY ADJUSTMENT (same labels, reachability-discounted)
+    unadjusted   mean nDCG@10 = 0.281
+    adjusted     mean nDCG@10 = 0.360
+
+==============================================================================
+WEIGHT SENSITIVITY  (400 weightings sampled uniformly from the simplex)
+==============================================================================
+    n=400  mean tau=0.739  5th pct=0.425  min=0.309  top-1 agreement=86%
+    Mean shift in the default top-1 alert's position: 0.6
+
+    VERDICT: HEAD STABLE, DEEP ORDER UNSTABLE. The top alert survives 86% of reweightings, but deep ordering moves (5th pct tau 0.425). The default weights are a prior: they barely change what an analyst sees first, and they do change everything below it. Report both numbers, never one.
+
+==============================================================================
+WORKED EXAMPLE (verify this with a calculator before any interview)
+==============================================================================
+
+  #1  atk-02  score=0.7750
+      Service account credential use from new host  on  svc-003
+      why : svc-app-003 reaches critical asset Domain Admins in 1 step(s) via [member of], attack path cost 0.23
+      math: 0.389*0.750(sev) + 0.389*0.900(blast) + 0.222*0.600(ioc) + 0.100*0.000(choke) = 0.7750
+
+  #2  noise-0028  score=0.6935
+      Unusual process tree  on  usr-0138
+      why : user0138@corp.local reaches critical asset Source Code Repository in 2 step(s) via [member of -> can read data], attack path cost 0.80
+      math: 0.389*0.890(sev) + 0.389*0.699(blast) + 0.222*0.340(ioc) + 0.100*0.000(choke) = 0.6935
+
+  #3  noise-0027  score=0.6902
+      Anomalous sign-in location  on  usr-0138
+      why : user0138@corp.local reaches critical asset Source Code Repository in 2 step(s) via [member of -> can read data], attack path cost 0.80
+      math: 0.389*0.830(sev) + 0.389*0.699(blast) + 0.222*0.430(ioc) + 0.100*0.000(choke) = 0.6902
+==============================================================================
+TRACK 2: INFERRED CRITICALITY
+==============================================================================
+Org: 458 nodes. Ground-truth jewels: 6
+
+Q1. RECOVERY OF THE LABELLED JEWEL SET
+  threshold  result                                                      
+        0.3  P=0.024 R=1.000 F1=0.046 rho=+0.242  (true=6, predicted=253)
+        0.4  P=0.146 R=1.000 F1=0.255 rho=+0.242  (true=6, predicted=41)
+        0.5  P=0.263 R=0.833 F1=0.400 rho=+0.242  (true=6, predicted=19)
+        0.6  P=0.333 R=0.667 F1=0.444 rho=+0.242  (true=6, predicted=12)
+        0.7  P=0.200 R=0.333 F1=0.250 rho=+0.242  (true=6, predicted=10)
+
+  Best F1 at threshold 0.6: P=0.333 R=0.667 F1=0.444 rho=+0.242  (true=6, predicted=12)
+    Missed (real jewels inference failed to find): ['res-customer-db', 'res-source-code']
+    Spurious (flagged but not labelled)          : ['dev-jump-02', 'res-002', 'res-008', 'res-019', 'res-020', 'res-024', 'res-027', 'res-029']
+
+  Top 10 nodes by inferred criticality, with signal breakdown:
+    1.000             legal-share-019              protection=1.00 exclusivity=0.77 terminality=1.00 authority=0.00 guardedness=0.32 -> 1.00
+    1.000             legal-share-024              protection=1.00 exclusivity=0.77 terminality=1.00 authority=0.00 guardedness=0.32 -> 1.00
+    1.000             legal-share-027              protection=1.00 exclusivity=0.77 terminality=1.00 authority=0.00 guardedness=0.32 -> 1.00
+    1.000             legal-share-029              protection=1.00 exclusivity=0.77 terminality=1.00 authority=0.00 guardedness=0.32 -> 1.00
+    0.991             finance-share-002            protection=1.00 exclusivity=0.77 terminality=1.00 authority=0.00 guardedness=0.26 -> 0.99
+    0.991             finance-share-008            protection=1.00 exclusivity=0.77 terminality=1.00 authority=0.00 guardedness=0.26 -> 0.99
+    0.991             finance-share-020            protection=1.00 exclusivity=0.77 terminality=1.00 authority=0.00 guardedness=0.26 -> 0.99
+    0.873             Jump Host 02                 protection=1.00 exclusivity=0.96 terminality=0.00 authority=0.00 guardedness=0.59 -> 0.87
+    0.832 TRUE-JEWEL  Payments Ledger              protection=0.50 exclusivity=0.96 terminality=1.00 authority=0.00 guardedness=0.55 -> 0.83
+    0.827 TRUE-JEWEL  Global Administrator         protection=1.00 exclusivity=0.98 terminality=0.00 authority=0.03 guardedness=0.22 -> 0.83
+
+==============================================================================
+Q2. END-TO-END RANKING: INFERRED vs LABELLED vs NO GRAPH
+==============================================================================
+
+  scenario                           labelled           inferred            sev+IOC
+                                 nDCG / ATTFP       nDCG / ATTFP       nDCG / ATTFP
+  S1 tier0-approach            0.639 /      1     0.740 /      1     0.403 /      2
+  S2 flat-exfil                0.000 /     40     0.000 /     47     0.000 /     39
+  S3 saturated-tier0           0.333 /      7     0.500 /      3     1.000 /      1
+  S4 choke-point               0.000 /     28     0.000 /     47     0.000 /     49
+  S5 decoy-proximity           0.431 /      4     0.431 /      4     1.000 /      1
+
+  MEAN                         0.281 /   16.0     0.334 /   20.4     0.481 /   18.4
+
+  Cost of dropping the inventory: nDCG +0.053, ATTFP +4.4 positions.
+  Read this as: how much does the approach lose when it stops being handed
+  an asset inventory that no real organisation actually maintains?
+
+==============================================================================
+Q3. SIGNAL ABLATION: is the revealed-preference claim load-bearing?
+==============================================================================
+  Edges carrying any control : 16 of 521
+  Nodes with protection > 0  : 12 of 458
+
+  signal removed     tiered       flat     siloed     sprawl     mean
+  protection         -0.356     +0.017     -0.019     -0.138   -0.124
+  exclusivity        -0.194     +0.389     +0.638     +0.238   +0.268
+  terminality        +0.000     +0.000     -0.019     -0.153   -0.043
+  authority          +0.000     +0.000     +0.000     +0.000   +0.000
+  guardedness        -0.194     +0.000     +0.134     -0.051   -0.028
+
+  Load-bearing signals : protection, exclusivity, terminality, guardedness
+  Inert on every topology: none
+  Already weighted 0.0 (ablation is a no-op, not evidence): authority
+
+  A signal whose removal costs nothing is not contributing, whatever weight
+  it carries. Protection ablating to a large negative delta is what makes the
+  revealed-preference claim load-bearing rather than a rationalisation.
+==============================================================================
+PART 1: ADAPTIVE DISPERSION GATE (held-out evaluation on S1-S5)
+==============================================================================
+  Gate thresholds were calibrated on run_reachability_sweep.py. These five
+  scenarios were not used in that calibration, so this is out of sample.
+
+  scenario                     fixed  adaptive   sev+IOC      CV   gate
+  S1 tier0-approach            0.639     0.639     0.403    2.43   1.00
+  S2 flat-exfil                0.000     0.000     0.000    2.55   1.00
+  S3 saturated-tier0           0.333     0.431     1.000    1.55   0.72
+  S4 choke-point               0.000     0.000     0.000    2.79   1.00
+  S5 decoy-proximity           0.431     0.431     1.000    2.32   1.00
+
+  MEAN                         0.281     0.300     0.481
+
+  Adaptive vs fixed: +0.019 nDCG
+  The gate is supposed to help precisely where the blast term is uninformative
+  (S3, S5) without costing anything where it is informative (S1, S4).
+
+==============================================================================
+PART 2: PRIVILEGE-CREEP VELOCITY
+==============================================================================
+  timeline: 4 snapshots over 90 days
+  planted escalation on usr-0022 in the final snapshot
+
+  Top movers by blast-radius velocity:
+    0.010000/day  user0022@corp.local            <-- PLANTED
+    0.007766/day  user0077@corp.local          
+    0.007766/day  user0113@corp.local          
+    0.004696/day  user0036@corp.local          
+    0.004696/day  user0094@corp.local          
+    0.002391/day  WKS-0019                     
+
+  Rank of the escalated identity:
+    by static blast radius : 14 of 458
+    by velocity            : 1 of 6
+
+  blast radius rose 0.900 over 90 days (0.01000/day, 100% of the fastest mover)
+
+  END TO END: an alert on the escalated identity amid noise
+    severity+IOC          : nDCG=0.000  ATTFP=29
+    static blast radius   : nDCG=1.000  ATTFP=1
+    blast radius+velocity : nDCG=1.000  ATTFP=1
+
+    velocity contribution : +0.000 nDCG
+
+    NULL RESULT, AND IT IS THE INFORMATIVE ONE: velocity adds nothing here
+    because static blast radius already ranks the escalated identity first. The
+    escalation made them a domain admin, so proximity alone solves the problem
+    and there is nothing left for a temporal term to contribute.
+    Velocity can only earn its place where static proximity CANNOT separate
+    candidates, which is the saturated case below.
+
+  PART 2b: SATURATED ADMIN TIER (where static proximity cannot separate)
+    9 alerts, all on admin-plane identities
+    static blast score spread across them: 0.0000 (near zero = no separation)
+    static blast radius   : nDCG=0.500  ATTFP=3
+    blast radius+velocity : nDCG=1.000  ATTFP=1
+    velocity contribution : +0.500 nDCG
+
+  CONTROL: same pipeline, NO planted escalation
+    identities with positive velocity from ordinary churn alone: 5
+    mean velocity of top 5 churn movers : 0.005891/day
+    velocity of the planted escalation  : 0.010000/day
+    separation ratio                    : 1.70x
+
+    This ratio is the number that matters. A planted escalation that does not
+    stand clearly above background churn would drown in false positives in any
+    real deployment, however good the ranking numbers above look.
+==============================================================================
+CONTROLLED REACHABILITY SWEEP (one topology, reachability varied alone)
+==============================================================================
+   grant p  actual reach  blast CV  mean nDCG@10   ATTFP
+        0%         19.1%     2.054         0.963     1.1
+        2%         19.1%     1.935         0.913     1.3
+        5%         19.1%     1.887         0.913     1.3
+       10%         19.1%     1.740         0.765     1.7
+       20%         26.7%     1.401         0.579     2.9
+       35%         40.9%     1.067         0.434     6.0
+       50%         48.9%     0.943         0.338     7.1
+       75%         69.3%     0.648         0.167     9.7
+      100%         89.3%     0.322         0.063    12.4
+
+==============================================================================
+INTERPRETATION
+==============================================================================
+  peak quality at grant p=0% (actual reach 19.1%): nDCG=0.963
+  at p=0%   (reach 19.1%): nDCG=0.963
+  at p=100% (reach 89.3%): nDCG=0.063
+
+  Inverted-U shape: NOT CONFIRMED
+    Expected on this sweep: its lowest reachability is 19.1%,
+    so it spans only the right limb. Left-limb evidence comes from the
+    cross-topology replication (run_replication.py), not from here.
+
+  Pearson r, reachability vs nDCG : -0.943
+  Pearson r, blast-score CV vs nDCG: +0.996
+
+  If CV correlates more strongly than reachability, then reachability was
+  only ever a PROXY for the real driver, which is variance in the blast score.
+  That is the more general statement of the mechanism, and it is the one that
+  explains both failure modes with a single cause.
+
+  REVISED FINDING: the driver is blast-score DISPERSION, not reachability.
+  Reachability matters only because it controls dispersion, and it does so
+  non-monotonically: too little and every score is zero, too much and every
+  score is high. Either way the term separates nothing.
+
+  This supersedes the earlier monotonic claim, which was measured over a
+  restricted reachability range that happened to lie on one limb of the curve.
+==============================================================================
+PART A: ARE THE GATE THRESHOLDS TRANSFERABLE?
+==============================================================================
+  Calibrated on the tiered sweep as CV_FLOOR=0.9, CV_CEILING=1.8.
+  Question: does the CV range that separates good from bad rankings look the
+  same on other topologies, or is a single global constant the wrong design?
+
+  TIERED   CV range 0.32 to 2.05   r(CV,nDCG)=+0.992   CV at nDCG=0.5: 1.37
+      grant    0%  CV=  2.05  nDCG=0.954
+      grant    5%  CV=  1.94  nDCG=0.799
+      grant   15%  CV=  1.60  nDCG=0.605
+      grant   35%  CV=  1.13  nDCG=0.387
+      grant   60%  CV=  0.79  nDCG=0.245
+      grant  100%  CV=  0.32  nDCG=0.038
+  SILOED   CV range 0.32 to 2.25   r(CV,nDCG)=+0.937   CV at nDCG=0.5: 1.53
+      grant    0%  CV=  2.25  nDCG=0.552
+      grant    5%  CV=  2.15  nDCG=0.815
+      grant   15%  CV=  1.85  nDCG=0.622
+      grant   35%  CV=  1.24  nDCG=0.391
+      grant   60%  CV=  0.83  nDCG=0.246
+      grant  100%  CV=  0.32  nDCG=0.038
+  SPRAWL   CV range 0.30 to 1.47   r(CV,nDCG)=+0.996   CV at nDCG=0.5: n/a
+      grant    0%  CV=  1.47  nDCG=0.488
+      grant    5%  CV=  1.42  nDCG=0.481
+      grant   15%  CV=  1.28  nDCG=0.449
+      grant   35%  CV=  0.95  nDCG=0.288
+      grant   60%  CV=  0.69  nDCG=0.198
+      grant  100%  CV=  0.30  nDCG=0.074
+
+  Half-useful CV point across topologies: 1.37, 1.53  (spread 0.15)
+
+  VERDICT: thresholds are TRANSFERABLE.
+  A single global constant is defensible on the topologies tested.
+
+==============================================================================
+PART B: DOES VELOCITY SURVIVE BURSTY CHURN?
+==============================================================================
+  Uniform churn gives a baseline separation between a planted escalation and
+  background movement. Real churn is correlated: reorgs and project
+  elevations move whole cohorts at once, producing the same signature.
+
+  model                     ratio  mean rank  false leads above
+  raw vel, uniform churn    1.70x        1.0                0.0
+  raw vel, bursty churn     2.35x        1.0                0.0
+  cohort vel, bursty       10.23x        1.0                0.0
+
+  Bursty churn raises raw velocity separation: 1.70x -> 2.35x (+38%)
+  Cohort adjustment: 2.35x -> 10.23x (+335%), mean rank 1.0 -> 1.0
+
+==============================================================================
+VERDICT ON PART B
+==============================================================================
+  READ THIS TOGETHER WITH THE HISTORY, BECAUSE THE HISTORY IS THE POINT.
+
+  An earlier version of this script reported that bursty churn DEGRADED velocity
+  separation (2.10x -> 1.69x) and that cohort adjustment made ranking worse. Both
+  conclusions were wrong, and both came from one bug: `evolve_org` seeded its RNG
+  from cfg.seed and days only, so five 'trials' of the uniform arm were bit
+  identical. A single sample was being reported as a five-trial mean with zero
+  variance, and it was being compared against a bursty arm that did vary.
+
+  With trials actually varying (seed_offset threaded through evolve_org):
+
+    raw velocity, uniform churn : 1.70x  rank 1.0  0.0 false leads above
+    raw velocity, bursty churn  : 2.35x  rank 1.0  0.0 false leads above
+    cohort velocity, bursty     : 10.23x  rank 1.0  0.0 false leads above
+
+  1. BURSTY CHURN DOES NOT DEGRADE VELOCITY. Separation under correlated
+     reorg-style grants is at least as good as under uniform grants. The
+     earlier degradation was an artifact of the fixed-seed bug, not a
+     property of bursty churn. The concern that motivated this experiment
+     was real and reasonable; it simply did not survive measurement.
+
+  2. COHORT ADJUSTMENT IS ADOPTED. It raises separation to 10.23x while
+     holding rank at 1.0 with 0.0 false leads above the real event.
+     An earlier run rejected it on a rank regression that was also produced by
+     the seeding bug.
+
+     The mechanism is sound independently of these numbers: a reorg moves a
+     COHORT along the SAME path at the SAME time, while an attacker's
+     escalation is a cohort of one. Dividing by cohort size exploits exactly
+     that asymmetry.
+
+     It remains evadable, and should be described as raising attack cost rather
+     than as detection: an attacker who escalates alongside a genuine reorg, or
+     who moves several identities together, receives the discount too.
+
+  METHODOLOGICAL NOTE: this is the third conclusion in this project overturned
+  by fixing a measurement rather than by changing the method. The first two were
+  the label-degradation anomaly and the monotonic-reachability claim. Every one
+  of them looked plausible, was argued for in prose, and was wrong.
+==============================================================================
+REPLICATION ACROSS TOPOLOGIES
+==============================================================================
+
+------------------------------------------------------------------------------
+ARCHETYPE: TIERED   (458 nodes, 521 edges)
+------------------------------------------------------------------------------
+  crown jewels: 6
+     19.1% reachable  Source Code Repository
+      5.8% reachable  Customer Records DB
+      4.0% reachable  Domain Controller 01
+      4.0% reachable  Domain Admins
+      4.0% reachable  Payments Ledger
+      1.8% reachable  Global Administrator
+
+  mean jewel reachability : 6.4%
+  reachability spread     : 17.3% 
+  T1 correlation (r)      : -0.216   NOT HELD
+  T2 ablation of most-reachable jewel: +0.000 nDCG   NOT HELD
+  T3 exclusivity fix      : 0.969 -> 0.969 (+0.000)   NOT HELD
+     baseline quality     : nDCG=0.969  ATTFP=1.1
+
+------------------------------------------------------------------------------
+ARCHETYPE: FLAT   (441 nodes, 534 edges)
+------------------------------------------------------------------------------
+  crown jewels: 4
+    100.0% reachable  Domain Admins
+    100.0% reachable  Analytics Warehouse
+    100.0% reachable  Customer Records DB
+    100.0% reachable  Payments Ledger
+
+  mean jewel reachability : 100.0%
+  reachability spread     : 0.0% (all jewels equally reachable -> T1/T2 NOT TESTABLE)
+  T1 correlation          : n/a (no variance in jewel reachability)
+  T2 ablation             : n/a (removing any jewel is equivalent)
+  T3 exclusivity fix      : 0.026 -> 0.026 (+0.000)   NOT HELD
+     baseline quality     : nDCG=0.026  ATTFP=13.6
+
+------------------------------------------------------------------------------
+ARCHETYPE: SILOED   (451 nodes, 452 edges)
+------------------------------------------------------------------------------
+  crown jewels: 4
+     16.4% reachable  Analytics Warehouse
+      0.0% reachable  Domain Admins
+      0.0% reachable  Customer Records DB
+      0.0% reachable  Payments Ledger
+
+  mean jewel reachability : 4.1%
+  reachability spread     : 16.4% 
+  T1 correlation (r)      : +1.000   NOT HELD
+  T2 ablation of most-reachable jewel: -0.503 nDCG   NOT HELD
+  T3 exclusivity fix      : 0.529 -> 0.529 (+0.000)   NOT HELD
+     baseline quality     : nDCG=0.529  ATTFP=3.1
+
+------------------------------------------------------------------------------
+ARCHETYPE: SPRAWL   (521 nodes, 555 edges)
+------------------------------------------------------------------------------
+  crown jewels: 4
+     32.7% reachable  Analytics Warehouse
+     22.0% reachable  Domain Admins
+     22.0% reachable  Customer Records DB
+     22.0% reachable  Payments Ledger
+
+  mean jewel reachability : 24.7%
+  reachability spread     : 10.7% 
+  T1 correlation (r)      : -0.298   NOT HELD
+  T2 ablation of most-reachable jewel: +0.000 nDCG   NOT HELD
+  T3 exclusivity fix      : 0.474 -> 0.474 (+0.000)   NOT HELD
+     baseline quality     : nDCG=0.474  ATTFP=4.2
+
+==============================================================================
+SUMMARY
+==============================================================================
+  archetype   mean reach  base nDCG     T1 r   T2 abl   T3 fix
+  tiered            6.4%      0.969   -0.216   +0.000   +0.000
+  flat            100.0%      0.026     +nan     +nan   +0.000
+  siloed            4.1%      0.529   +1.000   -0.503   +0.000
+  sprawl           24.7%      0.474   -0.298   +0.000   +0.000
+
+  T1 correlation: held on 0/3 TESTABLE topologies (1 degenerate)
+  T2 ablation   : held on 0/3 testable topologies
+
+  Cross-topology correlation (mean jewel reachability vs baseline nDCG): -0.860
+
+  SIGN-FLIP TEST
+    archetype   baseline reach    local r       limb
+    tiered                6.4%     -0.216      right
+    siloed                4.1%     +1.000       left
+    sprawl               24.7%     -0.298      right
+
+    Correlation between baseline reachability and local r: -0.632
+    PREDICTION CONFIRMED: local correlation should become more negative as baseline reachability rises.
+    SUPERSEDED (2026-11-28): run_signflip_extended.py repeats this on 105 orgs and
+    it is NOT confirmed (rho -0.067). Two of the three values above are
+    two-group contrasts, not slopes: -0.298 recurs identically across unrelated
+    orgs. The inverted-U is tested directly in run_left_limb.py instead.
+
+==============================================================================
+VERDICT
+==============================================================================
+  The original MONOTONIC claim (r = -0.952, reachability vs quality) is
+  SUPERSEDED, not merely unreplicated. The relationship is non-monotonic:
+  quality peaks at intermediate jewel reachability and falls away on both
+  sides, because both extremes destroy variance in the blast score.
+
+  Evidence: the sign of the local correlation flips with baseline
+  reachability:
+    siloed       4.1% reachable  local r +1.000
+    tiered       6.4% reachable  local r -0.216
+    sprawl      24.7% reachable  local r -0.298
+  This rests on 3 testable topologies. Treat it as weak
+  evidence until that number grows.
+
+  The original -0.952 was real but measured entirely on the right limb.
+  The general statement is the dispersion account in
+  run_reachability_sweep.py: blast-score CV predicts ranking quality at
+  r = +0.996, and reachability matters only because it controls CV.

@@ -1,3 +1,12 @@
 __pycache__/
 *.pyc
 .venv/
+
+# Personal project context and session history: keep local, never publish.
+# Claude Code still reads it from the working copy.
+HANDOFF.md
+
+# Real SharpHound collections and lab exports can contain real names. Keep them out.
+*.zip
+lab_*/
+lab_result.json

@@ -62,27 +62,35 @@ from ..graph.reach import forward_closure, inbound_index, principals, reach_coun
 # (negative = the signal was helping):
 #
 #     signal        tiered    flat  siloed  sprawl    mean
-#     protection    -0.358  +0.017  -0.018  -0.139  -0.125
-#     exclusivity   -0.194  +0.323  +0.639  +0.238  +0.251
-#     terminality   +0.000  +0.000  -0.018  -0.153  -0.043
-#     authority     +0.000  +0.000  +0.001  +0.000  +0.000
-#     guardedness   -0.194  +0.000  +0.119  -0.051  -0.032
+#     protection    -0.356  +0.017  -0.019  -0.138  -0.124
+#     exclusivity   -0.194  +0.389  +0.638  +0.238  +0.268
+#     terminality   +0.000  +0.000  -0.019  -0.153  -0.043
+#     authority     +0.000  +0.000  +0.000  +0.000  +0.000
+#     guardedness   -0.194  +0.000  +0.134  -0.051  -0.028
+#
+# (Re-verified against run_track2.py output on 2026-11-28. An earlier copy of
+# this table was stale and propagated into the mid-semester deck.)
+#
+# END-TO-END RANKING tells a different story for two signals; see
+# run_exclusivity_e2e.py. Recovery F1 and ranking quality disagree, which is
+# exactly why recovery F1 is not the objective.
 #
 # Three things follow, and only one of them is comfortable.
 #
 # 1. PROTECTION IS LOAD-BEARING, which is the good news, because it is the
 #    signal the whole revealed-preference argument rests on. It is the single
-#    largest contributor on tiered (-0.358) and helps on three of four
+#    largest contributor on tiered (-0.356) and helps on three of four
 #    topologies. The claim survives contact with measurement.
 #
-# 2. AUTHORITY IS INERT. Exactly 0.000 on three topologies and 0.001 on the
-#    fourth. It held 0.20 of the weight and did nothing at all. Set to 0.0
+# 2. AUTHORITY IS INERT. When it held 0.20 of the weight, ablation gave 0.000 on
+#    three topologies and 0.001 on the fourth. Set to 0.0 (so today's ablation of
+#    it is trivially zero and is reported as "already zero", not as evidence)
 #    below; the computation is retained so the result stays reproducible, and
 #    because a signal that is inert on four synthetic orgs is not proven inert
 #    in general.
 #
-# 3. EXCLUSIVITY ACTIVELY HURTS RECOVERY. Removing it IMPROVES F1 by +0.251 on
-#    average, and by +0.639 on siloed. This is an uncomfortable result about a
+# 3. EXCLUSIVITY ACTIVELY HURTS RECOVERY. Removing it IMPROVES F1 by +0.268 on
+#    average, and by +0.638 on siloed. This is an uncomfortable result about a
 #    signal that seemed well argued, and it is NOT acted on here, deliberately:
 #    recovery F1 is not the objective. The objective is end-to-end ranking, and
 #    a signal can degrade set recovery while improving the ordering that
@@ -180,6 +188,11 @@ class InferredCriticality:
         peak = max(raw.values(), default=0.0)
         if peak <= 0:
             return {}
+        # Raw (pre-rescale) scores are kept because the rescale hides absolute
+        # strength: on an estate with no protected assets the best node is
+        # mediocre, yet it still rescales to 1.0. See criticality/select.py.
+        self.raw = {k: v for k, v in raw.items() if v > 0}
+        self.peak = peak
         scaled = {k: v / peak for k, v in raw.items() if v > 0}
         for k in scaled:
             self.traces[k].final = scaled[k]

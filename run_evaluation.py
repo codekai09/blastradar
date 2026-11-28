@@ -141,8 +141,10 @@ def main() -> None:
     print(
         "    NOTE: this curve rises as labels are dropped. That is NOT 'labels hurt'.\n"
         "    It is driven by WHICH jewels survive, not how many: broadly-reachable\n"
-        "    jewels flatten the blast-radius distribution. See verify_mechanism.py\n"
-        "    (Pearson r = -0.952) and criticality/adjusted.py for the fix."
+        "    jewels flatten the blast-radius distribution and lower its dispersion.\n"
+        "    Current account: run_reachability_sweep.py (blast-score CV vs nDCG).\n"
+        "    Superseded monotonic account (r = -0.952): verify_mechanism.py, kept\n"
+        "    for the record. Fix: criticality/adjusted.py."
     )
 
     # ------------------------------------------------------------------

@@ -86,12 +86,21 @@ def score_alert(
     snapshot: GraphSnapshot,
     index: BlastRadiusIndex,
     weights: Weights = DEFAULT_WEIGHTS,
+    inherited: tuple[float, float, str] | None = None,
 ) -> ScoredAlert:
-    """Fuse one alert's components into a single ranked score."""
+    """Fuse one alert's components into a single ranked score.
+
+    `inherited` = (blast, choke, entity) taken from the strongest alert in the
+    same SIEM incident; used only when it exceeds this alert's own values.
+    """
     w = weights.normalised()
 
     blast = index.score_for(alert.entity_id)
     choke = index.choke_for(alert.entity_id)
+    via = None
+    if inherited is not None and (inherited[0] > blast or inherited[1] > choke):
+        blast, choke = max(blast, inherited[0]), max(choke, inherited[1])
+        via = inherited[2]
 
     contrib_sev = w.severity * alert.severity
     contrib_blast = w.blast_radius * blast
@@ -107,11 +116,16 @@ def score_alert(
         "choke_point": choke,
     }
 
+    explanation = _explain(alert, snapshot, index, components)
+    if via is not None:
+        label = snapshot.node(via).label if snapshot.has_node(via) else via
+        explanation += (f"; blast radius INHERITED from {label}, which is in the same "
+                        f"SIEM incident ({alert.incident_id})")
     return ScoredAlert(
         alert=alert,
         score=total,
         components=components,
-        explanation=_explain(alert, snapshot, index, components),
+        explanation=explanation,
         arithmetic=_arithmetic(w, components, total),
     )
 
@@ -149,6 +163,7 @@ def rank_alerts(
     index: BlastRadiusIndex,
     weights: Weights = DEFAULT_WEIGHTS,
     strict: bool = False,
+    incident_aware: bool = False,
 ) -> list[ScoredAlert]:
     """Rank alerts. Set `strict=True` to raise rather than silently score
     alerts whose entity is absent from the graph."""
@@ -159,7 +174,28 @@ def rank_alerts(
                 f"{len(missing)} alert entities absent from graph "
                 f"(coverage {coverage:.1%}): {missing[:5]}"
             )
-    scored = [score_alert(a, snapshot, index, weights) for a in alerts]
+    # INCIDENT-AWARE MODE (review item 1, run_incident_scoring.py). Initial access
+    # usually lands on a low-privilege identity with no graph path to where the
+    # attacker ends up, so no graph method can lift it. Only the SIEM's alert
+    # correlation links the two. When alerts carry an incident_id, each alert
+    # takes the strongest blast and choke values in its incident. Wrong merges
+    # by the SIEM raise noise too; that cost is measured, not assumed away.
+    # RESULT (pre-registered): NOT OFFERED. At realistic correlation quality the
+    # phish rises 38 -> 20 but benign incidents inherit blast too, and mean nDCG
+    # falls 0.311 -> 0.286. Kept, off by default, so the negative result is
+    # reproducible and a better inheritance rule can be tested against it.
+    best: dict[str, tuple[float, float, str]] = {}
+    if incident_aware:
+        for a in alerts:
+            if a.incident_id is None:
+                continue
+            b, c = index.score_for(a.entity_id), index.choke_for(a.entity_id)
+            cur = best.get(a.incident_id)
+            if cur is None or (b, c) > (cur[0], cur[1]):
+                best[a.incident_id] = (b, c, a.entity_id)
+    scored = [score_alert(a, snapshot, index, weights,
+                          best.get(a.incident_id) if a.incident_id else None)
+              for a in alerts]
     # Tie-break on raw severity then alert id, so ordering is deterministic and
     # reproducible across runs. Non-deterministic ranking would quietly break
     # the evaluation metrics.

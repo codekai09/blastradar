@@ -37,12 +37,15 @@ for arch in ARCHETYPES:
     snapshot = generate(arch, OrgConfig(seed=1337))
     truth = crown_jewels(LabeledCriticality(), snapshot, threshold=0.5)
     reach = reach_fractions(snapshot, set(truth))
+    # Deterministic order: set(str) iteration varies with PYTHONHASHSEED, which
+    # reordered ties in the printout and could change which jewel max() picks.
+    reach = dict(sorted(reach.items()))
 
     print(f"\n{'-' * 78}")
     print(f"ARCHETYPE: {arch.upper()}   ({snapshot.n_nodes} nodes, {snapshot.n_edges} edges)")
     print(f"{'-' * 78}")
     print(f"  crown jewels: {len(truth)}")
-    for j, r in sorted(reach.items(), key=lambda kv: -kv[1]):
+    for j, r in sorted(reach.items(), key=lambda kv: (-kv[1], kv[0])):
         print(f"    {r * 100:5.1f}% reachable  {snapshot.node(j).label}")
     mean_reach = statistics.mean(reach.values()) if reach else 0.0
 
@@ -142,6 +145,10 @@ if len(testable_rows) >= 3:
     predicted = r_signflip < -0.5
     print(f"    PREDICTION {'CONFIRMED' if predicted else 'NOT CONFIRMED'}: "
           f"local correlation should become more negative as baseline reachability rises.")
+    print("    SUPERSEDED (2026-11-28): run_signflip_extended.py repeats this on 105 orgs and\n"
+          "    it is NOT confirmed (rho -0.067). Two of the three values above are\n"
+          "    two-group contrasts, not slopes: -0.298 recurs identically across unrelated\n"
+          "    orgs. The inverted-U is tested directly in run_left_limb.py instead.")
 else:
     predicted = False
     print("\n    Too few testable topologies to run the sign-flip test.")
@@ -157,9 +164,13 @@ if predicted:
         "  quality peaks at intermediate jewel reachability and falls away on both\n"
         "  sides, because both extremes destroy variance in the blast score.\n\n"
         "  Evidence: the sign of the local correlation flips with baseline\n"
-        "  reachability. Siloed (4.1% reachable, left limb) correlates POSITIVELY;\n"
-        "  tiered (6.6%, near peak) is weakly negative; sprawl (24.7%, right limb)\n"
-        "  and flat (100%, far right) are negative and degenerate respectively.\n\n"
+        "  reachability:\n"
+        + "".join(
+            f"    {a:<10} {mr * 100:5.1f}% reachable  local r {r:+.3f}\n"
+            for a, mr, r, _, _, _ in sorted(results, key=lambda x: x[1]) if r == r
+        )
+        + f"  This rests on {len(testable_rows)} testable topologies. Treat it as weak\n"
+        "  evidence until that number grows.\n\n"
         "  The original -0.952 was real but measured entirely on the right limb.\n"
         "  The general statement is the dispersion account in\n"
         "  run_reachability_sweep.py: blast-score CV predicts ranking quality at\n"

@@ -90,6 +90,18 @@ class SensitivityResult:
                 "weighting, so the specific default constants are not load-bearing. "
                 "Report the weights as a prior with demonstrated low influence."
             )
+        if self.top1_agreement >= 0.8:
+            # Kept separate from the tau verdict on purpose. Analysts work the
+            # head of the queue, so head stability and deep-order stability are
+            # different claims, and collapsing them into one word either hides
+            # the instability or hides the stability.
+            return (
+                f"HEAD STABLE, DEEP ORDER UNSTABLE. The top alert survives "
+                f"{self.top1_agreement * 100:.0f}% of reweightings, but deep ordering "
+                f"moves (5th pct tau {self.p05_tau:.3f}). The default weights are a "
+                "prior: they barely change what an analyst sees first, and they do "
+                "change everything below it. Report both numbers, never one."
+            )
         if self.p05_tau >= 0.7:
             return (
                 "MODERATELY STABLE. Ordering is broadly preserved but the top of the "

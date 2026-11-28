@@ -1,0 +1,23 @@
+==============================================================================
+INCIDENT-LEVEL SCORING UNDER IMPERFECT CORRELATION
+==============================================================================
+  scenario                sev+IOC  plain BR    perfect  realistic       poor        bad
+  S1 tier0-approach         0.416     0.533      0.589      0.541      0.502      0.468
+  S2 flat-exfil             0.000     0.157      0.054      0.063      0.042      0.024
+  S3 saturated-tier0        1.000     0.520      0.334      0.467      0.515      0.459
+  S4 choke-point            0.000     0.022      0.005      0.023      0.016      0.002
+  S5 decoy-proximity        1.000     0.324      0.081      0.337      0.409      0.373
+  MEAN                      0.483     0.311      0.212      0.286      0.297      0.265
+
+  S1 initial-access phish: mean rank / runs in top 10
+    plain BlastRadar    38.1   0/200
+    perfect             11.4   122/200
+    realistic           19.6   87/200
+    poor                26.4   55/200
+    bad                 33.9   19/200
+
+==============================================================================
+VERDICT (pre-registered, realistic setting)
+==============================================================================
+  mean gain -0.025 (need >= +0.02); worst scenario -0.094 (need >= -0.05)
+  DO NOT OFFER. Correlation noise eats the benefit.

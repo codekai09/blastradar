@@ -135,7 +135,7 @@ print()
 print(BAR)
 print("PART B: DOES VELOCITY SURVIVE BURSTY CHURN?")
 print(BAR)
-print("  Uniform churn gave a 2.10x separation between a planted escalation and")
+print("  Uniform churn gives a baseline separation between a planted escalation and")
 print("  background movement. Real churn is correlated: reorgs and project")
 print("  elevations move whole cohorts at once, producing the same signature.\n")
 
@@ -204,9 +204,10 @@ print(f"  {'raw vel, uniform churn':<22} {uni_ratio:>7.2f}x {uni_rk:>10.1f} {uni
 print(f"  {'raw vel, bursty churn':<22} {bur_ratio:>7.2f}x {bur_rk:>10.1f} {bur_ab:>18.1f}")
 print(f"  {'cohort vel, bursty':<22} {coh_ratio:>7.2f}x {coh_rk:>10.1f} {coh_ab:>18.1f}")
 
-print(f"\n  Bursty churn degrades raw velocity: {uni_ratio:.2f}x -> {bur_ratio:.2f}x "
+_verb = "raises" if bur_ratio >= uni_ratio else "lowers"
+print(f"\n  Bursty churn {_verb} raw velocity separation: {uni_ratio:.2f}x -> {bur_ratio:.2f}x "
       f"({(bur_ratio / uni_ratio - 1) * 100:+.0f}%)")
-print(f"  Cohort adjustment recovers: {bur_ratio:.2f}x -> {coh_ratio:.2f}x "
+print(f"  Cohort adjustment: {bur_ratio:.2f}x -> {coh_ratio:.2f}x "
       f"({(coh_ratio / bur_ratio - 1) * 100:+.0f}%), "
       f"mean rank {bur_rk:.1f} -> {coh_rk:.1f}")
 

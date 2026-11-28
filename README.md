@@ -41,23 +41,32 @@ of this claim. The first two were wrong.
 > candidate set, at Pearson r = +0.996.** Reachability correlates at −0.943 and was
 > only ever a proxy for it.
 
-One cause explains both failure modes. At high reachability every principal is close
-to a jewel, so blast scores are uniformly high. At near-zero reachability nobody can
-reach one, so they are uniformly zero. Either way the term has no variance across
-candidates, separates nothing, and consumes weight that severity and threat intel
-could have used.
+On the right limb this is the whole story: as reachability rises, every principal
+gets close to a jewel, blast scores flatten, CV falls, and the term separates nothing.
 
-**The sign-flip test.** The inverted-U makes a risky prediction: a topology on the
-left limb (jewels barely reachable) should get *better* as reachability rises, giving
-a positive local correlation, while one on the right limb should get worse. Measured
-across archetypes: siloed at 4.1% reachability gives **+1.000**, tiered at 6.6% gives
-−0.216, sprawl at 24.7% gives −0.298. The correlation between baseline reachability
-and local sign is −0.637. Nothing in the design forces a sign flip, which is what
-makes it evidence rather than a fit. It rests on three points, which is weak.
+**The inverted-U, measured directly** (`run_left_limb.py`, added 2026-11-28). Starting
+from the lowest-reachability family (siloed, ~4%) and raising reachability with a leak
+group, mean nDCG goes **0.548 → 0.960 (at 5.3% reach) → 0.306**. Both limbs are real.
+
+**But CV does not explain the far left limb.** At the no-leak point CV is at its
+*highest* (2.23) while quality is low: many zero scores inflate it. Excluding that
+point, CV tracks quality at r = +0.984. The share of principals tied at the top blast
+score tracks all nine points (r = −0.930). That is an exploratory observation and a
+hypothesis to test, not a finding: separation at the head of the score distribution
+may be the real driver, with population CV a good proxy only once most principals
+score above zero.
+
+**The sign-flip test is withdrawn.** The mid-semester claim rested on three points
+(siloed +1.000, tiered −0.216, sprawl −0.298). Repeated on 105 orgs
+(`run_signflip_extended.py`) it is **not confirmed** (Spearman −0.067, p = 0.24). The
+instrument is degenerate: when a subset's maximum reachability takes only two values,
+"local r" is a fixed two-group contrast, and −0.298 recurs identically across dozens
+of unrelated orgs. Two of the original three points were that artefact.
 
 **Transferability.** The dispersion relationship replicates on every topology tested
-(r = +0.991, +0.937, +0.996), and the CV at which the term stops paying its way is
-stable across them (1.34 vs 1.53), so the gate's global thresholds are defensible
+(r = +0.992, +0.937, +0.996), and the CV at which the term stops paying its way is
+stable across the two topologies where it can be measured (1.37 vs 1.53; sprawl never
+reaches nDCG 0.5), so the gate's global thresholds are defensible
 rather than fitted to one org.
 
 The operational corollary is unchanged: an asset half the organisation can already
@@ -93,6 +102,34 @@ head, the arbitrary constants matter less than the raw tau suggests.
 
 ---
 
+## Robustness and pre-production review (2026-11-28)
+
+Every claim above was re-tested on 10 org seeds × 20 noise draws (1,000 runs),
+each test with its decision rule written into the script before it ran.
+
+| Test | Result | Verdict |
+|---|---|---|
+| "No losses vs severity-only" | S5 loses in 155/200 runs (−0.112 nDCG) | **Overturned**; the original tie was one lucky draw |
+| S1 win | 196/200 runs, +0.533 [95% CI +0.501, +0.565] | Holds |
+| Severity + intel vs BlastRadar | 0.483 vs 0.311 mean nDCG | Intel still wins on average |
+| Queue size (S1) | First real alert at 3,000 alerts: severity #1,094, sev+intel #83, BlastRadar #1.6 | Strongest result; S1's attacker has higher intel than any noise |
+| Initial-access phish (S1) | Rank ~38 under BlastRadar; never top 10 | Blind spot for every ranker |
+| Incident-aware scoring | Phish 38 → 20 at realistic correlation, but mean nDCG 0.311 → 0.286 | **Not offered** (`run_incident_scoring.py`) |
+| Expected-loss fusion (L × I) | 0.297 vs 0.311 | Not adopted |
+| Head-tie share as gate | 0.312 vs CV gate 0.341 (CV gate held-out gain +0.030) | CV kept (`run_tie_gate.py`) |
+| Head-tie share as predictor | r −0.898 vs CV +0.832, fresh seeds | Confirmed |
+| Edge costs ±50%, decay ±50% | top-1 agreement 95% / 96% | Not load-bearing for the head |
+| Graph 7/30/90 days stale | Kendall tau 0.993 / 0.991 / 0.969 | Harmless for ordinary drift |
+
+Scripts: `run_review_experiments.py`, `run_incident_scoring.py`, `run_tie_gate.py`,
+`run_edge_cost_sensitivity.py`; output in the matching `results-*.txt`.
+
+**Real AD, with ADCS modelled.** On the BloodHound CE sample, ESC1 (Authenticated
+Users can enrol in vulnerable templates on a trusted CA) takes principals with a
+path to Tier Zero from 34 to 64 of 99, and blast-score CV from 1.454 to 0.795,
+below the gate floor: the gate would switch the graph term off. That is the
+dispersion mechanism on real data, and the governance corollary in practice.
+
 ## Adaptive dispersion gate
 
 Blast weight is scaled by the CV of blast scores across the batch being ranked, so an
@@ -113,9 +150,23 @@ Criticality inferred with no labels, on the premise that **defensive investment
 reveals value**: MFA, PIM approval and conditional access impose real friction, and
 nobody accepts friction for an asset they do not care about.
 
-End to end, inferred scores mean nDCG **0.334** against labelled at **0.281**.
-Inference beating ground truth is not inference being clever: it excludes the
-broadly-reachable source-code repository that drags the labelled set down.
+End to end on S1–S5 (seed 1337), inferred scores mean nDCG **0.334** against labelled
+at **0.281**. Inference beating ground truth is not inference being clever: it excludes
+the broadly-reachable source-code repository that drags the labelled set down.
+
+**That headline does not generalise.** Over 40 orgs (4 archetypes × 10 seeds), inferred
+criticality scores **0.319 against 0.514** labelled. The relative cutoff flagged 140–210
+nodes as jewels on flat and siloed, because rescaling makes a mediocre best node look
+like 1.0. An absolute cutoff calibrated on held-out seeds (`run_jewel_selection.py`,
+`criticality/select.py`) fixes set size (siloed 143 → 20 nodes) and gives 0.340, a
+marginal gain that cleared its pre-registered bar by 0.0004. Siloed stays poor for a
+reason no cutoff can fix: with no controls deployed, ordinary shares look exactly like
+the real jewels.
+
+**End-to-end ablation** (`run_exclusivity_e2e.py`): protection −0.235 when removed
+(load-bearing), exclusivity −0.008 (inert under the pre-registered rule), terminality
+kept after a fresh-seed test (`run_terminality_test.py`) whose result depends on the
+selection rule.
 
 **Signal ablation across all four topologies** (change in recovery F1 when removed,
 negative means the signal was helping):
@@ -228,8 +279,43 @@ python3 run_reachability_sweep.py   # controlled sweep that found the real mecha
 python3 diagnose_degradation.py     # how the original anomaly was diagnosed
 python3 verify_mechanism.py         # the superseded v2 hypothesis, kept for the record
 
-PYTHONPATH=. python3 tests/test_core.py   # 32 invariant and regression tests
+# added 2026-11-28 (each states its decision rule before it runs)
+PYTHONPATH=. python3 run_exclusivity_e2e.py    # O1: Track 2 signals, end-to-end (~70 s)
+PYTHONPATH=. python3 run_jewel_selection.py    # O4: jewel cutoff, held-out calibration (~4 min)
+PYTHONPATH=. python3 run_terminality_test.py   # O5: terminality on fresh seeds
+PYTHONPATH=. python3 run_signflip_extended.py  # O2: sign-flip on 105 orgs (~2.5 min)
+PYTHONPATH=. python3 run_left_limb.py          # O2: inverted-U, measured directly
+PYTHONPATH=. python3 run_external.py ad_sampledata.zip   # real SharpHound graph
+PYTHONPATH=. python3 run_review_experiments.py # E1-E6 robustness review (~25 s)
+PYTHONPATH=. python3 run_incident_scoring.py   # incident-aware scoring, imperfect correlation
+PYTHONPATH=. python3 run_tie_gate.py           # tie-share gate vs CV gate
+PYTHONPATH=. python3 run_edge_cost_sensitivity.py
+PYTHONPATH=. python3 run_lab.py --graph G.zip --alerts A.jsonl --truth T.csv   # real lab, see LAB.md
+
+PYTHONPATH=. python3 tests/test_core.py   # 42 invariant and regression tests
 ```
+
+### The demo
+
+```bash
+PYTHONPATH=. python3 demo.py --bloodhound ad_sampledata.zip
+# writes demo/blastradar_demo.html: one self-contained file, opens offline
+```
+
+Pick a scenario, see every alert's move from its stock-SIEM rank to its BlastRadar
+rank, click one for its attack path, per-edge cost and worked arithmetic, and drag
+the weights to watch the queue re-rank (the head stays put; the tail moves). On load
+the page checks its own ranking against the Python pipeline and says so.
+
+**Study mode** (bottom of the page) runs a counterbalanced, timed triage task for
+analyst volunteers: each participant works all five scenarios, alternating between
+the stock queue and BlastRadar's, and copies out per-trial results as JSON (time to
+first correct escalation, alerts opened before it, correct and wrong escalations).
+Nothing is stored or sent. With five scenarios, conditions are balanced across
+participants by ID, so plan for at least ten.
+
+`ad_sampledata.zip` is SpecterOps' public BloodHound CE sample collection, not
+redistributed here: https://raw.githubusercontent.com/SpecterOps/BloodHound-Docs/main/docs/assets/sample-data/ad_sampledata.zip
 
 `run_evaluation.py` prints a fully worked example with the arithmetic spelled out.
 **Verify one by hand with a calculator.** If you cannot reproduce a ranking manually,
@@ -248,6 +334,10 @@ blastradar/
   criticality/labeled.py  Analyst labels, and a degraded-inventory variant
   criticality/inferred.py Track 2: structural inference, no labels required
   criticality/adjusted.py Exclusivity adjustment (the headline fix)
+  criticality/select.py   Inferred scores -> jewel set (absolute cutoff, O4)
+  ingest/bloodhound.py    SharpHound JSON/zip -> GraphSnapshot, incl. ADCS ESC1 and delegation
+  ingest/resolve.py       Entity resolution: SID, UPN, DOMAIN\\user, sAMAccountName, host, FQDN, DN
+  lab.py                  Lab alert (JSONL) and truth (CSV) formats; see LAB.md
   scoring/blast.py        Blast-radius index, choke points, single-pass Dijkstra
   scoring/fusion.py       Score fusion, explanations, and both baselines
   alerts/schema.py        Vendor-neutral alert representation
@@ -259,6 +349,9 @@ blastradar/
   scoring/adaptive.py     Dispersion-gated blast weighting
   scoring/temporal.py     Track 3: velocity and cohort-relative velocity
   graph/reach.py          One definition of principal and reachability
+
+demo.py                   builds demo/blastradar_demo.html (incl. analyst study mode)
+run_lab.py, make_sample_lab.py, LAB.md   real-lab evaluation kit
 ```
 
 ---
@@ -351,13 +444,14 @@ question about people, and nothing here answers it.
 adversarial scenarios and weight sensitivity analysis.
 
 **Track 2 (done).** Criticality inferred from structure and control placement rather
-than supplied. Recovery F1 0.667; end-to-end nDCG 0.493.
+than supplied. Recovery F1 0.444 on tiered; end-to-end nDCG 0.334 on S1–S5, 0.340 vs
+0.514 labelled over 40 orgs.
 
 **Track 3 (done).** Privilege-creep velocity, with a measured +0.500 nDCG gain in the
 saturated case where static proximity cannot separate, and an honest null result
 elsewhere.
 
-**Adaptive gate (done).** Dispersion-gated blast weighting, +0.026 nDCG out of sample,
+**Adaptive gate (done).** Dispersion-gated blast weighting, +0.019 nDCG out of sample,
 concentrated where it was designed to help.
 
 **Done since the last revision.** Gate thresholds recalibrated and shown transferable
@@ -365,13 +459,38 @@ across three topologies. Non-degenerate replication built via graded jewel expos
 Velocity measured against bursty churn, and cohort-relative velocity built, tested,
 rejected, and then adopted once a seeding bug was fixed.
 
-**Next, in order of what the results demand.** Ablate exclusivity end-to-end rather
-than on recovery, since it is currently retained on an untested argument. Extend the
-sign-flip test beyond three points. Address misleading-signal cases (S5), which the
-dispersion gate by construction cannot. And measure whether re-ranking improves
+**Done 2026-11-28.** Exclusivity ablated end-to-end (inert). Jewel over-flagging
+fixed with a held-out-calibrated cutoff. Terminality tested on fresh seeds (kept).
+Sign-flip test extended to 105 orgs (not confirmed; instrument degenerate) and
+replaced by a direct inverted-U test (observed). SharpHound importer, run on the
+public BloodHound CE sample data. Demo page.
+
+**Next.** Pre-register and test the top-tie-share hypothesis on fresh seeds. Address
+misleading-signal cases (S5), which the dispersion gate by construction cannot. Run
+on a real AD lab collection with alerts. And measure whether re-ranking improves
 outcomes for actual analysts, which no amount of synthetic evaluation can answer.
 
 ---
+
+## Moving to Claude Code
+
+Production work belongs in Claude Code on your own machine, where the repository,
+git history, a real lab and long-running services all live together.
+
+1. Install Claude Code (https://code.claude.com/docs/en/overview), unzip this
+   repository, `git init`, commit, and push to your GitHub repository.
+2. `cd blastradar && claude`. `CLAUDE.md` at the root is read at the start of every
+   session: it carries the commands, the baseline to check, the methodology rules
+   and what must not regress. HANDOFF.md holds the full history.
+3. First session: ask it to run the tests and `run_evaluation.py` and confirm the
+   baseline in HANDOFF section 5 before changing anything.
+
+## Credits
+
+The real-AD results and the demo's real-AD section use SpecterOps' BloodHound CE
+Active Directory sample data, from the BloodHound-Docs repository, licensed under
+Apache-2.0 (https://github.com/SpecterOps/BloodHound-Docs). The data itself is not
+redistributed here; `demo/blastradar_demo.html` embeds labels and scores derived from it.
 
 ## Prior art, honestly
 

@@ -172,10 +172,15 @@ def main() -> None:
             print(f"{d:>+11.3f}", end="")
         print(f"{statistics.mean(deltas[name]):>+9.3f}")
 
-    inert = [n for n, ds in deltas.items() if all(abs(d) < 1e-9 for d in ds)]
-    live = [n for n in names if n not in inert]
+    zero_weight = [n for n, a in zip(names, attrs) if getattr(inf_mod, a) == 0.0]
+    inert = [n for n, ds in deltas.items()
+             if all(abs(d) < 1e-9 for d in ds) and n not in zero_weight]
+    live = [n for n in names if n not in inert and n not in zero_weight]
     print(f"\n  Load-bearing signals : {', '.join(live)}")
     print(f"  Inert on every topology: {', '.join(inert) if inert else 'none'}")
+    if zero_weight:
+        print(f"  Already weighted 0.0 (ablation is a no-op, not evidence): "
+              f"{', '.join(zero_weight)}")
     if inert:
         dead_weight = sum(
             getattr(inf_mod, a) for n, a in zip(names, attrs) if n in inert

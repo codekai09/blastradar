@@ -30,6 +30,9 @@ class Alert:
     timestamp: datetime | None = None
     technique: str | None = None
     tags: dict[str, str] = field(default_factory=dict)
+    #: Incident the SIEM correlated this alert into, if any. Optional: BlastRadar
+    #: does no correlation of its own. See scoring/fusion.py, incident_aware.
+    incident_id: str | None = None
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.severity <= 1.0:

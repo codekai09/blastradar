@@ -1,0 +1,41 @@
+==============================================================================
+INVERTED-U, DIRECT TEST: siloed family, reachability raised by leak
+==============================================================================
+    leak  mean reach  blast CV  mean nDCG     sd
+   0.000        4.3%     2.234      0.548  0.014
+   0.005        4.8%     2.206      0.854  0.197
+   0.010        5.3%     2.180      0.960  0.039
+   0.020        6.7%     2.115      0.895  0.052
+   0.050        8.2%     2.032      0.853  0.052
+   0.100       12.7%     1.830      0.699  0.071
+   0.200       21.1%     1.515      0.550  0.072
+   0.350       34.5%     1.173      0.423  0.038
+   0.600       55.0%     0.818      0.306  0.027
+
+==============================================================================
+VERDICT (pre-registered)
+==============================================================================
+  peak nDCG 0.960 at leak 0.01 (5.3% reach); no-leak 0.548; highest leak 0.306
+  INVERTED-U OBSERVED within one family. Left limb confirmed directly.
+  Pearson r across leak levels: CV vs nDCG +0.842, reach vs nDCG -0.836
+
+EXPLORATORY FOLLOW-UP (not pre-registered; a hypothesis for fresh data, not a finding)
+  leak  top-tie share  nonzero share  CV among nonzero
+  0.000        16.6%        16.8%       0.021
+  0.005         5.4%        17.2%       0.073
+  0.010         1.1%        17.6%       0.108
+  0.020         2.5%        18.8%       0.154
+  0.050         4.1%        20.1%       0.177
+  0.100         8.8%        24.0%       0.197
+  0.200        17.5%        31.5%       0.188
+  0.350        31.4%        43.2%       0.159
+  0.600        52.9%        60.8%       0.114
+  Pearson r with nDCG across the 9 leak levels:
+    whole-population CV   +0.842  (+0.984 excluding the no-leak point)
+    top-tie share         -0.930  (-0.947 excluding the no-leak point)
+  CV tracks quality everywhere except the leftmost point, where it is at its
+  HIGHEST while quality is low: many zero scores inflate it. Top-tie share
+  tracks that point too. Hypothesis, not finding: on the far left limb the
+  relevant quantity is separation at the head of the score distribution, and
+  population CV is a good proxy for it only once most principals score > 0.
+  Needs a pre-registered test on fresh seeds and archetypes.

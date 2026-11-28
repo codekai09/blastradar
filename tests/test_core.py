@@ -504,6 +504,231 @@ def test_one_definition_of_principal():
     assert reach_principals(g) == mech_principals(g)
 
 
+def test_sensitivity_verdict_reports_head_and_deep_order_separately():
+    """The verdict used to say only 'UNSTABLE' at 86% top-1 agreement, which
+    contradicted the head-stability claim the project actually makes."""
+    from blastradar.eval.sensitivity import SensitivityResult
+
+    r = SensitivityResult(400, 0.739, 0.309, 0.425, 0.6, 0.86)
+    v = r.verdict()
+    assert v.startswith("HEAD STABLE, DEEP ORDER UNSTABLE"), v
+    assert "86%" in v and "0.425" in v
+    r = SensitivityResult(400, 0.5, 0.1, 0.3, 3.0, 0.40)
+    assert r.verdict().startswith("UNSTABLE")
+
+
+def test_jewel_selection_does_not_flag_most_of_the_estate():
+    """O4: the relative rule flagged ~180 of ~440 nodes on flat, because the
+    rescale makes a mediocre best node look like 1.0."""
+    from blastradar.criticality import select
+    from blastradar.criticality.inferred import InferredCriticality
+    from blastradar.generate.archetypes import generate
+
+    for arch in ("flat", "siloed"):
+        g = generate(arch, OrgConfig(seed=1337))
+        sc = InferredCriticality(seed=0)
+        scores = sc.score(g)
+        assert len(select.relative(sc, scores, 0.6)) > 100  # the bug, still reproducible
+        assert len(select.default_jewels(sc, scores)) < 0.06 * g.n_nodes
+
+
+def test_capped_selection_drops_a_tie_straddling_the_cap():
+    """Choosing among identical scores by node ID would be arbitrary."""
+    from blastradar.criticality import select
+
+    class S:
+        raw = {"a": 0.9, "b": 0.7, "c": 0.7, "d": 0.7}
+
+    scores = {k: v / 0.9 for k, v in S.raw.items()}
+    assert set(select.capped(S, scores, 0.5, 2)) == {"a"}
+    assert set(select.capped(S, scores, 0.5, 4)) == {"a", "b", "c", "d"}
+
+
+def _bh_fixture(tmp):
+    """A five-object SharpHound-format collection, written to a temp dir."""
+    import json, os
+    D = "S-1-5-21-1-2-3"
+    def doc(kind, data):
+        return {"data": data, "meta": {"type": kind, "count": len(data), "version": 6}}
+    files = {
+        "domains": [{"ObjectIdentifier": D, "Properties": {"name": "LAB.LOCAL", "domain": "LAB.LOCAL"},
+                     "Aces": [{"PrincipalSID": D + "-1101", "RightName": "GetChanges"},
+                              {"PrincipalSID": D + "-1101", "RightName": "GetChangesAll"},
+                              {"PrincipalSID": D + "-1102", "RightName": "GetChanges"}]}],
+        "groups": [
+            {"ObjectIdentifier": D + "-512", "Properties": {"name": "DOMAIN ADMINS@LAB.LOCAL", "domain": "LAB.LOCAL"},
+             "Members": [{"ObjectIdentifier": D + "-1103", "ObjectType": "User"},
+                         {"ObjectIdentifier": D + "-9999", "ObjectType": "User"}], "Aces": []},
+            {"ObjectIdentifier": "LAB.LOCAL-S-1-5-11", "Properties": {"name": "AUTHENTICATED USERS@LAB.LOCAL", "domain": "LAB.LOCAL"},
+             "Members": [], "Aces": []},
+        ],
+        "users": [
+            {"ObjectIdentifier": D + f"-{rid}", "PrimaryGroupSID": None,
+             "Properties": {"name": f"U{rid}@LAB.LOCAL", "domain": "LAB.LOCAL",
+                            "samaccountname": f"u{rid}"},
+             "Aces": ([{"PrincipalSID": "LAB.LOCAL-S-1-5-11", "RightName": "ForceChangePassword"}]
+                      if rid == 1103 else [])}
+            for rid in (1101, 1102, 1103)
+        ],
+    }
+    for kind, data in files.items():
+        with open(os.path.join(tmp, f"x_{kind}.json"), "w", encoding="utf-8") as fh:
+            json.dump(doc(kind, data), fh)
+    return D
+
+
+def test_bloodhound_import_semantics():
+    """DCSync needs both rights; Authenticated Users membership is implicit;
+    references to uncollected objects are counted, not silently dropped."""
+    import tempfile
+    from blastradar.graph.edges import EdgeType
+    from blastradar.ingest.bloodhound import load_bloodhound
+
+    with tempfile.TemporaryDirectory() as tmp:
+        D = _bh_fixture(tmp)
+        g, rep = load_bloodhound(tmp)
+    assert set(rep.jewels) == {D, D + "-512"}
+    assert g.edge_attrs(D + "-1101", D).edge_type == EdgeType.GENERIC_ALL   # full DCSync
+    assert not g._raw().has_edge(D + "-1102", D)                            # half DCSync
+    assert g._raw().has_edge(D + "-1102", "LAB.LOCAL-S-1-5-11")             # implicit
+    assert g.edge_attrs("LAB.LOCAL-S-1-5-11", D + "-1103").edge_type == EdgeType.CAN_RESET_PASSWORD
+    assert rep.unresolved["member"] == 1
+
+
+def test_bloodhound_import_any_user_reaches_tier_zero_via_authenticated_users():
+    """The realistic misconfiguration: an ACE granted to Authenticated Users on a
+    Domain Admin. Every user must then have a path, through the implicit group."""
+    import tempfile
+    from blastradar.criticality.labeled import LabeledCriticality
+    from blastradar.ingest.bloodhound import load_bloodhound
+
+    with tempfile.TemporaryDirectory() as tmp:
+        D = _bh_fixture(tmp)
+        g, _ = load_bloodhound(tmp)
+    idx = build_index(g, crown_jewels(LabeledCriticality(), g, threshold=0.5))
+    assert idx.score_for(D + "-1102") > 0
+    path = idx.nearest_jewel[D + "-1102"][1]
+    assert path[:3] == [D + "-1102", "LAB.LOCAL-S-1-5-11", D + "-1103"], path
+
+
+def test_incident_aware_inherits_strongest_blast_and_says_so():
+    """Off by default; when on, an alert takes its incident's strongest blast
+    and the explanation names where it came from."""
+    from dataclasses import replace
+    g = _tiny_graph()
+    g.add_node(Node("island", NodeType.USER, "island"))
+    idx = build_index(g, {"jewel": 1.0})
+    near, far = "mid", "island"
+    assert idx.score_for(far) == 0 < idx.score_for(near)
+    a = [Alert("a", far, "t", 0.5, incident_id="i1"), Alert("b", near, "t", 0.5, incident_id="i1")]
+    plain = {s.alert_id: s for s in rank_alerts(a, g, idx)}
+    aware = {s.alert_id: s for s in rank_alerts(a, g, idx, incident_aware=True)}
+    assert plain["a"].components["blast_radius"] == idx.score_for(far)
+    assert aware["a"].components["blast_radius"] == idx.score_for(near)
+    assert "INHERITED" in aware["a"].explanation
+    assert "INHERITED" not in aware["b"].explanation
+
+
+def test_entity_resolution_forms_and_refusals():
+    """Every common name form resolves; IPs and unknowns are refused with a reason."""
+    import tempfile
+    from blastradar.ingest.bloodhound import load_bloodhound
+    from blastradar.ingest.resolve import EntityResolver
+
+    with tempfile.TemporaryDirectory() as tmp:
+        D = _bh_fixture(tmp)
+        g, _ = load_bloodhound(tmp)
+    r = EntityResolver(g)
+    want = D + "-1101"
+    for form, method in ((want, "sid"), ("U1101@LAB.LOCAL", "upn/email"), ("u1101@lab.local", "upn/email"),
+                         ("LAB\\u1101", "netbios"), ("u1101", "bare")):
+        got = r.resolve(form)
+        assert (got.node_id, got.method) == (want, method), (form, got)
+    assert r.resolve("10.1.2.3").method == "unresolved" and "IP" in r.resolve("10.1.2.3").reason
+    assert r.resolve("nobody").node_id is None
+
+
+def test_entity_resolution_refuses_to_guess_across_domains():
+    """Regression: bare 'administrator' once mapped to one of three domains'
+    accounts because a domainless label was indexed as an exact name."""
+    from blastradar.ingest.resolve import EntityResolver
+
+    g = GraphSnapshot(datetime(2026, 1, 1))
+    g.add_node(Node("A", NodeType.USER, "ADMINISTRATOR@ONE.LOCAL", tags={"domain": "ONE.LOCAL", "sam": "administrator"}))
+    g.add_node(Node("B", NodeType.USER, "ADMINISTRATOR@TWO.LOCAL", tags={"domain": "TWO.LOCAL", "sam": "administrator"}))
+    g.add_node(Node("C", NodeType.GROUP, "ADMINISTRATOR"))
+    r = EntityResolver(g)
+    assert r.resolve("administrator").method == "ambiguous"
+    assert r.resolve("administrator", default_domain="TWO.LOCAL").node_id == "B"
+    assert r.resolve("ONE\\administrator").node_id == "A"
+
+
+def _esc1_collection(tmp, *, trusted=True, approval=False, ca_enroll=True):
+    import json, os
+    D = _bh_fixture(tmp)
+    def doc(kind, data):
+        return {"data": data, "meta": {"type": kind, "count": len(data), "version": 6}}
+    au = "LAB.LOCAL-S-1-5-11"
+    files = {
+        "certtemplates": [{"ObjectIdentifier": "T1", "Properties": {
+            "name": "VULN@LAB.LOCAL", "enrolleesuppliessubject": True, "authenticationenabled": True,
+            "requiresmanagerapproval": approval, "authorizedsignatures": 0},
+            "Aces": [{"PrincipalSID": au, "RightName": "Enroll"}]}],
+        "enterprisecas": [{"ObjectIdentifier": "CA1", "Properties": {
+            "name": "CA@LAB.LOCAL", "domainsid": D, "certthumbprint": "AB"},
+            "EnabledCertTemplates": [{"ObjectIdentifier": "T1", "ObjectType": "CertTemplate"}],
+            "CARegistryData": {"CASecurity": {"Data": (
+                [{"PrincipalSID": au, "RightName": "Enroll"}] if ca_enroll else [])}}}],
+        "ntauthstores": [{"Properties": {"domainsid": D, "certthumbprints": ["AB" if trusted else "CD"]}}],
+    }
+    for kind, data in files.items():
+        with open(os.path.join(tmp, f"y_{kind}.json"), "w", encoding="utf-8") as fh:
+            json.dump(doc(kind, data), fh)
+    return D
+
+
+def test_adcs_esc1_requires_every_condition():
+    """ESC1 grants a principal -> domain edge only when the template, the CA,
+    NTAuth trust and both enrolment rights all line up."""
+    import tempfile
+    from blastradar.graph.edges import EdgeType
+    from blastradar.ingest.bloodhound import load_bloodhound
+
+    def esc1_edges(**kw):
+        with tempfile.TemporaryDirectory() as tmp:
+            D = _esc1_collection(tmp, **kw)
+            g, _ = load_bloodhound(tmp)
+        return D, [(u, v) for u in g.node_ids() for v, a in g.out_edges(u) if a.edge_type == EdgeType.ADCS_ESC1]
+
+    D, e = esc1_edges()
+    assert (D + "-1102", D) in e          # any authenticated user, via the implicit group
+    for kw in ({"trusted": False}, {"approval": True}, {"ca_enroll": False}):
+        assert esc1_edges(**kw)[1] == [], kw
+
+
+def test_lab_alert_loader_reports_bad_lines_and_maps_severity_words():
+    import tempfile, os
+    from blastradar.lab import load_alerts, load_truth
+
+    with tempfile.TemporaryDirectory() as tmp:
+        a = os.path.join(tmp, "a.jsonl")
+        with open(a, "w", encoding="utf-8") as fh:
+            fh.write('{"id": "1", "entity": "x", "severity": "High"}\n')
+            fh.write('{"id": "2", "entity": "y", "severity": 0.3, "incident": "i9"}\n')
+            fh.write('{"id": "1", "entity": "z", "severity": "Low"}\n')      # duplicate id
+            fh.write('{"id": "3", "severity": "Low"}\n')                     # no entity
+            fh.write('not json\n')
+        alerts, rep = load_alerts(a)
+        t = os.path.join(tmp, "t.csv")
+        with open(t, "w", encoding="utf-8") as fh:
+            fh.write("alert_id,relevance\n1,2\n")
+        truth = load_truth(t)
+    assert [x.severity for x in alerts] == [0.8, 0.3]
+    assert alerts[1].incident_id == "i9"
+    assert rep.loaded == 2 and len(rep.rejected) == 3
+    assert truth == {"1": 2.0}
+
+
 if __name__ == "__main__":
     import sys
     import traceback
