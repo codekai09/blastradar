@@ -492,6 +492,10 @@ Active Directory sample data, from the BloodHound-Docs repository, licensed unde
 Apache-2.0 (https://github.com/SpecterOps/BloodHound-Docs). The data itself is not
 redistributed here; `demo/blastradar_demo.html` embeds labels and scores derived from it.
 
+## License
+
+Apache License 2.0: see `LICENSE` and `NOTICE`. Copyright 2026 codekai09.
+
 ## Prior art, honestly
 
 This is not a novel idea in the abstract. SpecterOps' BloodHound pioneered identity

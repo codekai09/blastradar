@@ -1,0 +1,8 @@
+BlastRadar
+Copyright 2026 codekai09
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The real-AD results and the demo's real-AD section use labels and scores derived
+from SpecterOps' BloodHound CE Active Directory sample data
+(https://github.com/SpecterOps/BloodHound-Docs), licensed under Apache-2.0.
