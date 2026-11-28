@@ -729,6 +729,56 @@ def test_lab_alert_loader_reports_bad_lines_and_maps_severity_words():
     assert truth == {"1": 2.0}
 
 
+def test_hayabusa_conversion_csv_and_jsonl():
+    """Both output shapes, abbreviated and full level names, service accounts
+    falling back to the computer, and the minimum-level filter."""
+    import json, os, tempfile
+    from blastradar.ingest.hayabusa import convert
+
+    with tempfile.TemporaryDirectory() as tmp:
+        c = os.path.join(tmp, "t.csv")
+        with open(c, "w", encoding="utf-8") as fh:
+            fh.write("Timestamp,Computer,Channel,EventID,Level,RecordID,RuleTitle,Details\n")
+            fh.write('2026-12-05 14:03:00.000 +05:30,WS01.lab.local,Sec,4625,med,1,Logon Failure,'
+                     '"Type: 3 - NETWORK ¦ TgtUser: jdoe ¦ TgtDom: LAB ¦ SrcIP: 10.0.0.9"\n')
+            fh.write('2026-12-05 14:04:00.000 +05:30,DC01.lab.local,Sec,4769,crit,2,Kerberoast,'
+                     '"TgtUser: SYSTEM ¦ Svc: MSSQL"\n')
+            fh.write('2026-12-05 14:05:00.000 +05:30,WS01.lab.local,Sec,4688,info,3,Proc,"User: jdoe"\n')
+        alerts, rep = convert(c, "low")
+        j = os.path.join(tmp, "t.jsonl")
+        with open(j, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"Timestamp": "2026-12-05 14:06:00.000 +05:30", "Computer": "WS01",
+                                 "Level": "high", "RuleTitle": "Shadow creds",
+                                 "Details": {"SubjectUserName": "alice", "SubjectDomainName": "LAB"}}) + "\n")
+        jalerts, _ = convert(j, "low")
+    assert [(x["entity"], x["severity"]) for x in alerts] == [("LAB\\jdoe", "medium"),
+                                                              ("DC01.lab.local", "critical")]
+    assert rep["skipped: below low"] == 1
+    assert jalerts[0]["entity"] == "LAB\\alice" and jalerts[0]["severity"] == "high"
+    assert alerts[0]["time"].startswith("2026-12-05T14:03")
+
+
+def test_make_truth_marks_only_steps_in_the_attack_log():
+    import os, subprocess, sys, tempfile, json
+    with tempfile.TemporaryDirectory() as tmp:
+        D = _bh_fixture(tmp)
+        lab = os.path.join(tmp, "lab"); os.makedirs(lab)
+        with open(os.path.join(lab, "alerts.jsonl"), "w", encoding="utf-8") as fh:
+            for aid, ent, t in (("a1", "LAB\\u1101", "2026-12-05T14:03:00"),
+                                ("a2", "u1101", "2026-12-05T15:30:00"),      # outside the window
+                                ("a3", "u1102", "2026-12-05T14:04:00")):     # different entity
+                fh.write(json.dumps({"id": aid, "entity": ent, "severity": "High", "time": t}) + "\n")
+        with open(os.path.join(lab, "attack.csv"), "w", encoding="utf-8") as fh:
+            fh.write("start,end,entity,relevance\n2026-12-05T14:00:00,2026-12-05T14:10:00,U1101@LAB.LOCAL,2\n")
+        out = os.path.join(lab, "truth.csv")
+        res = subprocess.run([sys.executable, "make_truth.py", "--graph", tmp, "--alerts",
+                              os.path.join(lab, "alerts.jsonl"), "--attack-log",
+                              os.path.join(lab, "attack.csv"), "--out", out],
+                             capture_output=True, text=True, env={**os.environ, "PYTHONPATH": "."})
+        assert res.returncode == 0, res.stderr
+        assert open(out, encoding="utf-8").read() == "alert_id,relevance\na1,2\n"
+
+
 if __name__ == "__main__":
     import sys
     import traceback

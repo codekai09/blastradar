@@ -17,6 +17,82 @@ PYTHONPATH=. python3 run_lab.py --graph ad_sampledata.zip \
 `ad_sampledata.zip` is SpecterOps' public BloodHound CE sample (URL in README).
 The sample's alerts are synthetic: it proves the pipeline runs, nothing more.
 
+## The 16 GB laptop path (Windows host, no SIEM VM)
+
+A full SIEM beside an AD lab does not fit in 16 GB. This path runs the smallest
+GOAD lab, makes its directory realistically messy, and generates alerts offline
+on the host with Hayabusa (Sigma rules over exported Windows event logs).
+
+| Piece | Where | RAM |
+|---|---|---|
+| Windows host, PowerShell, Python | laptop | ~5-6 GB |
+| GOAD MINILAB domain controller | VirtualBox | 4 GB |
+| GOAD MINILAB workstation | VirtualBox | 4 GB |
+| Hayabusa, BlastRadar | laptop, after the VMs are shut down | small |
+
+1. **Lab.** Install VirtualBox and follow the GOAD documentation for **MINILAB**
+   with the VirtualBox provider (https://orange-cyberdefense.github.io/GOAD/). If
+   the VMs default to more than 4 GB each, lower them before provisioning. Keep the
+   lab on a host-only network. Snapshot both VMs once provisioning finishes.
+2. **Make the directory realistic.** Two machines give BlastRadar almost nothing
+   to rank. On the DC, run **BadBlood** (github.com/davidprowe/BadBlood), which
+   creates thousands of users, groups and messy ACLs. Lab VMs only: it is
+   destructive by design. Snapshot again.
+3. **Logging.** Install **Sysmon** with a community config on both VMs, and turn
+   on PowerShell script-block logging.
+4. **Graph.** As a domain user, run **SharpHound** (`SharpHound.exe -c All`) and copy
+   the zip to the laptop. Do this **before** the attack. Defender on the lab VMs
+   will flag SharpHound and BadBlood; allow them on the lab VMs only.
+5. **Noise.** A few hours of ordinary activity: logons as several BadBlood users,
+   RDP, an admin installing a service, a group change by a real admin.
+6. **Attack, with a log.** Run one chain (phish or spray a user, Kerberoast, abuse
+   an ACL, reach Domain Admins). Write each step into `attack_log.csv` **as you go**:
+
+   ```csv
+   start,end,entity,relevance
+   2026-12-05T14:02:00,2026-12-05T14:10:00,LAB\jdoe,1
+   2026-12-05T14:31:00,2026-12-05T14:35:00,DC01,2
+   ```
+
+   Use the lab VMs' clock and timezone for the times.
+7. **Export logs** on each VM (elevated PowerShell), then copy `C:\evtx` to the laptop:
+
+   ```powershell
+   mkdir C:\evtx
+   wevtutil epl Security C:\evtx\Security.evtx
+   wevtutil epl System C:\evtx\System.evtx
+   wevtutil epl Microsoft-Windows-Sysmon/Operational C:\evtx\Sysmon.evtx
+   wevtutil epl Microsoft-Windows-PowerShell/Operational C:\evtx\PowerShell.evtx
+   ```
+
+   Put each VM's files in its own subfolder on the laptop, e.g. `evtx\DC01\`.
+8. **Detect with Hayabusa** (github.com/Yamato-Security/hayabusa) on the laptop:
+
+   ```powershell
+   .\hayabusa.exe update-rules
+   # Hayabusa v4 or later:
+   .\hayabusa.exe dfir-timeline -d evtx -t jsonl -o timeline.jsonl -w
+   # older versions:
+   .\hayabusa.exe json-timeline -d evtx -L -o timeline.jsonl -w
+   ```
+
+9. **Convert, label, score** (from the repository folder; needs Python 3 and
+   `pip install networkx`):
+
+   ```powershell
+   $env:PYTHONPATH = "."
+   python hayabusa_to_lab.py timeline.jsonl lab
+   python make_truth.py --graph sharphound.zip --alerts lab\alerts.jsonl --attack-log attack_log.csv --out lab\truth.csv
+   python run_lab.py --graph sharphound.zip --alerts lab\alerts.jsonl --truth lab\truth.csv --out lab\result.json
+   ```
+
+   Check `make_truth.py`'s printout against your attack log before running
+   `run_lab.py`, then leave `truth.csv` alone. `lab/` and `*.zip` are gitignored:
+   they hold your lab's account names.
+
+Hayabusa alerts carry no threat-intel score, so "severity + intel" equals
+"severity only" here. Say so when you report it.
+
 ## 1. Build an AD lab
 
 Any multi-host Active Directory works. GOAD (Game of Active Directory, by
