@@ -26,7 +26,7 @@ from blastradar.criticality.labeled import LabeledCriticality
 from blastradar.eval.metrics import evaluate_ranking
 from blastradar.ingest.bloodhound import load_bloodhound
 from blastradar.ingest.resolve import EntityResolver
-from blastradar.lab import load_alerts, load_truth
+from blastradar.lab import load_alerts, load_truth, exclude_broad_sources
 from blastradar.scoring.adaptive import measure_dispersion, measure_head_tie, rank_alerts_adaptive
 from blastradar.scoring.blast import build_index
 from blastradar.scoring.fusion import rank_alerts, rank_severity_only, rank_severity_plus_ioc
@@ -42,9 +42,17 @@ def main(argv=None) -> int:
     ap.add_argument("--default-domain")
     ap.add_argument("--netbios", action="append", default=[], help="DNSDOMAIN=NETBIOS, repeatable")
     ap.add_argument("--out", default="lab_result.json")
+    ap.add_argument("--exclude-broad-sources", action="store_true",
+                    help="Drop control edges from catch-all groups (Domain Users, "
+                         "Everyone, Authenticated Users, ...). De-saturates graphs where "
+                         "every user reaches Tier Zero. Reports the drop count. See lab.py.")
     a = ap.parse_args(argv)
 
     g, imp = load_bloodhound(a.graph)
+    if a.exclude_broad_sources:
+        g, _ndrop = exclude_broad_sources(g)
+        print(f"  regime  : excluded {_ndrop} control edges from catch-all 'everyone' "
+              f"groups (Domain Users / Computers / Everyone / Authenticated Users)")
     alerts_raw, lrep = load_alerts(a.alerts)
     truth = load_truth(a.truth)
     netbios = dict(x.split("=", 1) for x in a.netbios)

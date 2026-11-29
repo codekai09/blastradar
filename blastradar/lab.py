@@ -85,3 +85,61 @@ def load_truth(path: str | Path) -> dict[str, float]:
     with open(path, newline="", encoding="utf-8-sig") as fh:
         return {r["alert_id"].strip(): float(r["relevance"]) for r in csv.DictReader(fh)
                 if r.get("alert_id")}
+
+
+# ---------------------------------------------------------------------------
+# Regime filter: exclude over-broad "everyone" principals as attack SOURCES.
+#
+# WHY. A BadBlood-randomised directory (and some real ones) grant catch-all
+# groups like Domain Users control edges (GENERIC_ALL, WRITE_DACL, ...) over
+# ordinary objects. Because every authenticated user is transitively a member
+# of these groups, every user inherits the group's shortest path to Tier Zero.
+# Blast radius then saturates (on the MINILAB BadBlood graph, CV 0.037 with
+# 99.9% of principals reaching Tier Zero) and the graph term stops
+# discriminating.
+#
+# Excluding edges whose SOURCE is one of these groups is a standard BloodHound
+# attack-path convention: "who can reach X" is not a useful question when the
+# answer is "literally everyone". Membership (MEMBER_OF) is kept, so the group
+# still exists in the hierarchy; only its outbound CONTROL edges are dropped.
+# On MINILAB this drops 133 edges and moves CV 0.037 -> 2.528, reach
+# 99.9% -> 13.9%. Report both regimes; the contrast is the finding.
+#
+# Well-known broad principals (RID suffix or absolute SID):
+BROAD_SOURCE_SIDS = frozenset({
+    "S-1-1-0",        # Everyone
+    "S-1-5-11",       # Authenticated Users
+    "S-1-5-7",        # Anonymous Logon
+    "S-1-5-32-545",   # BUILTIN\Users
+    "S-1-5-32-546",   # BUILTIN\Guests
+})
+BROAD_SOURCE_RID_SUFFIXES = ("-513", "-515")  # Domain Users, Domain Computers
+
+
+def is_broad_source(node_id: str) -> bool:
+    """True if node_id is a catch-all 'everyone' principal (see above)."""
+    s = str(node_id).upper()
+    if s in BROAD_SOURCE_SIDS:
+        return True
+    return s.endswith("-513") or s.endswith("-515")
+
+
+def exclude_broad_sources(snapshot):
+    """Return a copy of snapshot with CONTROL edges from broad 'everyone'
+    principals removed (MEMBER_OF edges kept). Returns (new_snapshot, n_dropped).
+    Pure post-processing: the importer and scoring code are untouched."""
+    import copy as _copy
+    from .graph.model import GraphSnapshot
+
+    out = GraphSnapshot(timestamp=snapshot.timestamp)
+    for nid in snapshot.node_ids():
+        out.add_node(_copy.copy(snapshot.node(nid)))
+    dropped = 0
+    for src in snapshot.node_ids():
+        broad = is_broad_source(src)
+        for dst, ea in snapshot.out_edges(src):
+            if broad and ea.edge_type.name != "MEMBER_OF":
+                dropped += 1
+            else:
+                out.add_edge(src, dst, ea)
+    return out, dropped
